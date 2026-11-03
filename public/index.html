@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Scoreboard - ICPC Regional - DOMjudge</title>
+    <script src="/theme-init.js"></script>
+    <link rel="stylesheet" href="/style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23ffffff' stroke='%23dee2e6' stroke-width='3'/%3E%3Crect x='12' y='14' width='40' height='8' rx='2' fill='%231daa1d'/%3E%3Crect x='12' y='28' width='40' height='8' rx='2' fill='%2360e760'/%3E%3Crect x='12' y='42' width='26' height='8' rx='2' fill='%23e87272'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <svg class="svg-sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 5h16v2H4V5zm0 6h16v2H4v-2zm0 6h10v2H4v-2zm13.6-.4 1.4-1.4 2 2 3.4-3.4 1.4 1.4-4.8 4.8-3.4-3.4z"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4V4zm16 0h-6a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h6V4z"/></symbol>
+      <symbol id="i-gavel" viewBox="0 0 24 24"><path d="M2 21h12v-2H2v2zM13.7 2.3 11 5l1.4 1.4L9 9.8 7.6 8.4 3 13l4.6 4.6 4.6-4.6-1.4-1.4 3.4-3.4L21.6 12l1.4-1.4-7.9-7.9-1.4-1.4z"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 4a7.7 7.7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a8 8 0 0 0-2-1.2L16.3 3h-4l-.4 2.6a8 8 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7.7 7.7 0 0 0-.1 1.2 7.7 7.7 0 0 0 .1 1.2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 2 1.2l.4 2.6h4l.4-2.6a8 8 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6V2zm7 1.5V7h3.5L13 3.5zM8 11h8v2H8v-2zm0 4h8v2H8v-2z"/></symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.5A15.8 15.8 0 0 1 12 5c3.8 0 7.3 1.3 10 3.5l-1.5 1.9A12.6 12.6 0 0 0 12 7c-3.3 0-6.4 1.2-8.5 3.4L2 8.5zm3 3.9A11.4 11.4 0 0 1 12 9c2.7 0 5.3 1 7 2.4l-1.5 1.9A8.8 8.8 0 0 0 12 11a8.8 8.8 0 0 0-5.5 2l-1.5-1.6zm3 3.8A7 7 0 0 1 12 14c1.7 0 3.3.6 4.5 1.6L12 21l-4-4.8z"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M11 21h2V11.8l3.3 3.3 1.4-1.4L12 7.9l-5.7 5.8 1.4 1.4L11 11.8V21zM4 3h16v2H4z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4-5.7 5.8-5.7-5.8 1.4-1.4L11 12.2V3zM4 19h16v2H4z"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM11 1h2v3h-2V1zm0 19h2v3h-2v-3zM1 11h3v2H1v-2zm19 0h3v2h-3v-2zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zM16.3 7.7l2.1-2.1 1.4 1.4-2.1 2.1-1.4-1.4zM5.6 19.8l-1.4-1.4 2.1-2.1 1.4 1.4-2.1 2.1z"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.8 14.2A8.8 8.8 0 0 1 9.8 3.2 9 9 0 1 0 20.8 14.2z"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 3.9 11.7l4.6 4.6 1.4-1.4-4.6-4.6A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.6 6.4A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.3L13 11h8V3z"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M8 4h8l1 2h4v2H3V6h4l1-2zm-2 6h12l-1 11H7L6 10zm4 2v7h2v-7h-2zm4 0v7h2v-7h-2z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m9.2 16.6-4.3-4.3-1.4 1.4 5.7 5.7 11-11-1.4-1.4z"/></symbol>
+      <symbol id="i-thumb-up" viewBox="0 0 24 24"><path d="M2 10h4v11H2V10zm20 1.2c0-1.1-.9-2-2-2h-5.6l.9-3.4c.2-.7 0-1.5-.5-2L13.6 3 8 9.4V21h9.3c.9 0 1.7-.6 1.9-1.5l2.6-7.2c.1-.3.2-.7.2-1.1z"/></symbol>
+      <symbol id="i-thumb-down" viewBox="0 0 24 24"><path d="M22 14h-4V3h4v11zM2 12.8c0 1.1.9 2 2 2h5.6l-.9 3.4c-.2.7 0 1.5.5 2l1.2 1.2L16 14.6V3H6.7c-.9 0-1.7.6-1.9 1.5L2.2 11.7c-.1.3-.2.7-.2 1.1z"/></symbol>
+      <symbol id="i-question" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 12h2v2h-2v-2zm1-9a4 4 0 0 0-4 4h2a2 2 0 1 1 3 1.7c-1.1.7-1 1.6-1 2.3h2c0-1 .2-1.5 1-2.1A4 4 0 0 0 12 7z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.7-4-2.3V7h-2z"/></symbol>
+      <symbol id="i-medal" viewBox="0 0 24 24"><path d="M7.1 2 10 7H6L3.4 2h3.7zm9.8 0L14 7h4l2.6-5h-3.7zM12 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-7h-2v5h2V9z"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6-1.4-1.4L12.2 12 7.6 7.4z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20v-2c0-2.2 3.1-4 7-4s7 1.8 7 4v2H2zm14.5-6c2.6.2 5.5 1.7 5.5 4v2h-4v-2c0-1.5-.6-2.8-1.5-4z"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.7 16.6-4.6-4.6 4.6-4.6L7.3 6l-6 6 6 6 1.4-1.4zm6.6 0 4.6-4.6-4.6-4.6L16.7 6l6 6-6 6-1.4-1.4z"/></symbol>
+    </svg>
+
+    <!-- ---------------------------------------------------------------- navbar -->
+    <nav class="navbar navbar-expand-md navbar-light bg-light fixed-top">
+      <div class="container-fluid">
+        <a class="navbar-brand" href="#" id="brandLink" title="DOMjudge 风格 ICPC 跟榜环境">DOMjudge</a>
+        <button
+          class="navbar-toggler"
+          type="button"
+          id="navToggle"
+          aria-label="Toggle navigation"
+          aria-expanded="false"
+          aria-controls="menuDefault"
+        >
+          <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="menuDefault">
+          <ul class="navbar-nav me-auto">
+            <li class="nav-item">
+              <a class="nav-link active" href="#" aria-current="page">
+                <svg class="nav-icon"><use href="#i-list"></use></svg>
+                Scoreboard
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="#" data-action="submit" title="直接向 QOJ / Codeforces 提交代码 (快捷键 U)">
+                <svg class="nav-icon"><use href="#i-send"></use></svg>
+                Submit
+              </a>
+            </li>
+            <li class="nav-item dropdown" id="juryDropdown">
+              <a class="nav-link dropdown-toggle" href="#" id="juryToggle" role="button" aria-expanded="false">
+                <svg class="nav-icon"><use href="#i-gavel"></use></svg>
+                Jury
+              </a>
+              <ul class="dropdown-menu" id="juryMenu" aria-labelledby="juryToggle">
+                <li>
+                  <button class="dropdown-item" type="button" data-action="toggle-play">
+                    <svg class="nav-icon" id="menuPlayIcon"><use href="#i-play"></use></svg>
+                    <span id="menuPlayText">开始 VP</span>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="submit">
+                    <svg class="nav-icon"><use href="#i-send"></use></svg>
+                    <span>在线交题（QOJ / CF）</span>
+                    <kbd>U</kbd>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="manual">
+                    <svg class="nav-icon"><use href="#i-plus"></use></svg>
+                    <span>离线补录</span>
+                    <kbd>M</kbd>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="submissions">
+                    <svg class="nav-icon"><use href="#i-file"></use></svg>
+                    <span>提交记录</span>
+                    <span class="badge bg-secondary" id="menuSubsCount">0</span>
+                  </button>
+                </li>
+                <li><hr class="dropdown-divider" /></li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="detect">
+                    <svg class="nav-icon"><use href="#i-wifi"></use></svg>
+                    <span>提交检测（CF / QOJ）</span>
+                    <span class="sync-dot" id="syncDot"></span>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="settings">
+                    <svg class="nav-icon"><use href="#i-gear"></use></svg>
+                    <span>设置</span>
+                    <kbd>S</kbd>
+                  </button>
+                </li>
+                <li><hr class="dropdown-divider" /></li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="import">
+                    <svg class="nav-icon"><use href="#i-upload"></use></svg>
+                    <span>导入榜单…</span>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="export">
+                    <svg class="nav-icon"><use href="#i-download"></use></svg>
+                    <span>导出比赛记录</span>
+                  </button>
+                </li>
+                <li>
+                  <button class="dropdown-item" type="button" data-action="theme">
+                    <svg class="nav-icon" id="themeIcon"><use href="#i-moon"></use></svg>
+                    <span id="themeLabel">深色主题</span>
+                  </button>
+                </li>
+              </ul>
+            </li>
+          </ul>
+
+          <ul class="navbar-nav navbar-status">
+            <li class="nav-item">
+              <button
+                type="button"
+                class="badge mode-badge"
+                id="modeBadge"
+                data-action="settings-sim"
+                title="点击切换榜单模式（经典 ICPC / CCPC 新榜）"
+                hidden
+              >
+                CCPC 新榜
+              </button>
+            </li>
+            <li class="nav-item">
+              <span class="navbar-clock" id="clockTime">0:00:00</span>
+            </li>
+            <li class="nav-item">
+              <span class="badge phase-badge" id="phaseBadge">准备中</span>
+            </li>
+            <li class="nav-item">
+              <span class="badge freeze-badge" id="freezeBadge" hidden>
+                <svg class="nav-icon"><use href="#i-lock"></use></svg>
+                FROZEN
+              </span>
+            </li>
+            <li class="nav-item">
+              <span class="conn-dot" id="connection" title="正在连接本地服务"></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+
+    <!-- ------------------------------------------------------ contest progress -->
+    <div
+      class="progress progress-contest"
+      id="timeline"
+      role="slider"
+      tabindex="0"
+      aria-label="VP 时间轴"
+      aria-valuemin="0"
+      aria-valuemax="18000"
+      aria-valuenow="0"
+      title="拖动可回看 / 快进"
+    >
+      <div class="progress-freeze" id="freezeZone"></div>
+      <div class="progress-bar" id="timelineFill"></div>
+      <div class="progress-ticks" id="timelineTicks"></div>
+      <div class="progress-handle" id="timelineHandle"></div>
+      <div class="progress-tip" id="timelineTooltip">0:00:00</div>
+    </div>
+
+    <!-- ---------------------------------------------------------------- content -->
+    <div class="container-fluid">
+      <div class="card contest-card">
+        <div class="card-header">
+          <div class="row">
+            <div class="col-md-7 col-12">
+              <span class="contest-name" id="contestTitle">正在载入榜单…</span>
+            </div>
+            <div class="col-md-5 col-12 text-md-end">
+              <span id="contestTimer">loading…</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="alert alert-warning" id="freezeAlert" role="alert" hidden></div>
+      <div class="alert alert-info" id="stateAlert" role="alert" hidden></div>
+
+      <div class="board-tools">
+        <div class="board-tools-left">
+          <span class="text-muted small" id="boardMeta">—</span>
+        </div>
+        <div class="board-tools-right">
+          <div class="input-icon">
+            <svg class="nav-icon"><use href="#i-search"></use></svg>
+            <input
+              id="searchInput"
+              class="form-control form-control-sm"
+              type="search"
+              placeholder="Filter teams"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="筛选队伍"
+            />
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnOpenSubmit" data-action="submit" title="直接交题到 QOJ / Codeforces (U)">
+            <svg class="nav-icon"><use href="#i-send"></use></svg>
+            在线交题
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLocate" title="定位我的队伍 (L)">
+            <svg class="nav-icon"><use href="#i-target"></use></svg>
+            定位本队
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefresh" title="重新连接并刷新">
+            <svg class="nav-icon"><use href="#i-refresh"></use></svg>
+            刷新
+          </button>
+        </div>
+      </div>
+
+      <table class="scoreboard desktop-scoreboard center" id="scoreboard">
+        <colgroup id="boardColgroup"></colgroup>
+        <thead>
+          <tr class="scoreheader" id="boardHeadRow"></tr>
+        </thead>
+        <tbody id="boardBody"></tbody>
+      </table>
+      <p class="nodata" id="boardEmpty" hidden>No teams match the current filter.</p>
+
+      <div class="legends" id="legends">
+        <table id="cell_legend" class="scoreboard scorelegend">
+          <thead>
+            <tr>
+              <th scope="col">Cell colours</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="score_correct score_first"><td>Solved first</td></tr>
+            <tr class="score_correct"><td>Solved</td></tr>
+            <tr class="score_incorrect"><td>Tried, incorrect</td></tr>
+            <tr class="score_pending"><td>Tried, pending</td></tr>
+            <tr class="score_neutral"><td>Untried</td></tr>
+          </tbody>
+        </table>
+        <table id="medal_legend" class="scoreboard scorelegend" hidden>
+          <thead>
+            <tr>
+              <th scope="col">Medals</th>
+            </tr>
+          </thead>
+          <tbody id="medalLegendBody"></tbody>
+        </table>
+        <table id="status_legend" class="scoreboard scorelegend">
+          <thead>
+            <tr>
+              <th scope="col">Session</th>
+            </tr>
+          </thead>
+          <tbody id="statusLegendBody">
+            <tr><td id="legendPhase">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p id="lastmod">
+        Last Update: <span id="lastUpdate">—</span><br />
+        using <a href="https://www.domjudge.org/" target="_blank" rel="noreferrer">DOMjudge</a> layout ·
+        <span class="text-muted">本地 VP 跟榜模拟器</span>
+      </p>
+    </div>
+
+    <!-- ------------------------------------------------------------- overlays -->
+    <div class="loading-screen" id="loadingScreen">
+      <div class="loading-bar"><i></i></div>
+      <p>正在恢复 VP 现场…</p>
+    </div>
+
+    <div class="welcome-screen" id="welcomeScreen" hidden>
+      <div class="welcome-card">
+        <div class="welcome-head">
+          <span class="welcome-brand">DOMjudge</span>
+          <span class="badge bg-secondary">VP Replay</span>
+        </div>
+        <h1>导入榜单，进入赛时</h1>
+        <p>
+          支持 Rankland 导出的 <code>.srk.json</code>。导入后会插入你的 VP 队伍，按比赛时间回放全场排名，
+          界面与 DOMjudge 排行榜一致。
+        </p>
+        <label class="drop-zone" id="welcomeDrop">
+          <input type="file" id="welcomeFile" accept=".json,.srk.json,application/json" />
+          <svg class="nav-icon"><use href="#i-upload"></use></svg>
+          <strong>选择榜单文件</strong>
+          <span>或把 .srk.json 放到程序目录后点击“载入示例”</span>
+        </label>
+        <div class="welcome-actions">
+          <button type="button" class="btn btn-primary" id="welcomeImportBtn">选择文件并导入</button>
+          <button type="button" class="btn btn-outline-secondary" id="welcomeSampleBtn">载入内置示例</button>
+        </div>
+        <div class="welcome-note">提交记录、时钟和设置会写入本机 <code>data/</code> 目录。</div>
+      </div>
+    </div>
+
+    <!-- -------------------------------------------------------------- dialogs -->
+    <dialog class="app-dialog" id="settingsDialog">
+      <form id="settingsForm" class="dialog-card" novalidate>
+        <div class="dialog-header">
+          <h5 class="dialog-title">设置</h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body settings-shell">
+          <nav class="settings-tabs" aria-label="设置分类">
+            <button type="button" class="settings-tab active" data-tab="team">
+              <svg class="nav-icon"><use href="#i-users"></use></svg>队伍
+            </button>
+            <button type="button" class="settings-tab" data-tab="sim">
+              <svg class="nav-icon"><use href="#i-clock"></use></svg>模拟
+            </button>
+            <button type="button" class="settings-tab" data-tab="medals">
+              <svg class="nav-icon"><use href="#i-medal"></use></svg>奖牌
+            </button>
+            <button type="button" class="settings-tab" data-tab="data">
+              <svg class="nav-icon"><use href="#i-file"></use></svg>数据
+            </button>
+          </nav>
+          <div class="settings-content">
+            <section class="settings-pane active" data-pane="team">
+              <h6>你的 VP 队伍</h6>
+              <p class="text-muted small">
+                这些信息只影响榜单里你的那一行（DOMjudge 中对应 “my team” 高亮行），不会上传到任何服务器。
+              </p>
+              <div class="form-grid">
+                <label class="form-field span-2">
+                  <span>队伍名称</span>
+                  <input id="setTeamName" class="form-control" maxlength="80" placeholder="例如：NJUPT_摸鱼队" />
+                </label>
+                <label class="form-field span-2">
+                  <span>学校 / 组织</span>
+                  <input id="setTeamOrg" class="form-control" maxlength="120" placeholder="例如：南京邮电大学" />
+                </label>
+                <label class="form-field span-2">
+                  <span>队员 <small>用逗号分隔，可留空</small></span>
+                  <input id="setTeamMembers" class="form-control" maxlength="300" placeholder="张三, 李四, 王五" />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="sim" hidden>
+              <h6>榜单模式、封榜与同步</h6>
+              <p class="text-muted small">
+                可在经典 ICPC / XCPC 固定列榜单与 2026 CCPC 测试新榜单模式之间随时切换，切换后立即重算显示。
+              </p>
+              <fieldset class="radio-cards">
+                <legend>榜单计算模式</legend>
+                <label class="radio-card">
+                  <input type="radio" name="scoreboardMode" value="icpc" id="setModeIcpc" />
+                  <span>
+                    <strong>经典 ICPC / XCPC 模式</strong>
+                    <small>全程显示 A..M 题号并保持固定列顺序，最后一小时按封榜规则冻结。</small>
+                  </span>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="scoreboardMode" value="ccpc" id="setModeCcpc" />
+                  <span>
+                    <strong>CCPC 新榜单模式（盲题号 + 各队动态题目顺序）</strong>
+                    <small>封榜前隐藏未达揭示阈值的题号，各队按「已公开题 → 未公开已过题(按AC时间) → 未公开已交未过(按最后提交时间) → 未交题」独立排列；最后 1 小时封榜后恢复传统 XCPC 固定列。</small>
+                  </span>
+                </label>
+              </fieldset>
+
+              <div class="ccpc-subpanel" id="ccpcOptionsBox" hidden>
+                <div class="form-grid two">
+                  <label class="form-field span-2">
+                    <span>题号公开阈值规则 <small>单题 AC 队伍数达到阈值时公开题号</small></span>
+                    <select id="setCcpcRevealMode" class="form-control">
+                      <option value="min">自适应：min(固定队数, ⌊总队数 × 百分比⌋)（推荐，兼容大小场次）</option>
+                      <option value="fixed">固定 AC 队伍数（官方标准：50 队）</option>
+                      <option value="percent">按总队数比例下取整（官方备选：⌊总队数 × 20%⌋）</option>
+                    </select>
+                  </label>
+                  <label class="form-field" id="ccpcFixedField">
+                    <span>固定阈值队数</span>
+                    <div class="input-group">
+                      <input id="setCcpcFixedCount" class="form-control" type="number" min="1" max="5000" step="1" value="50" />
+                      <span class="input-group-text">队</span>
+                    </div>
+                  </label>
+                  <label class="form-field" id="ccpcPercentField">
+                    <span>队伍比例（下取整）</span>
+                    <div class="input-group">
+                      <input id="setCcpcPercent" class="form-control" type="number" min="1" max="100" step="1" value="20" />
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="callout" id="ccpcPreviewBox">
+                  <svg class="nav-icon"><use href="#i-lock"></use></svg>
+                  <span>保存后按当前比赛队伍数实时计算各题题号公开阈值。</span>
+                </div>
+              </div>
+
+              <fieldset class="radio-cards">
+                <legend>封榜规则</legend>
+                <label class="radio-card">
+                  <input type="radio" name="freezeMode" value="others" id="setFreezeOthers" />
+                  <span><strong>冻结对手，本队实时</strong><small>推荐。能看到自己的名次变化，同时看不到其他队最后时刻的过题。</small></span>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="freezeMode" value="all" id="setFreezeAll" />
+                  <span><strong>严格封榜：全榜冻结</strong><small>包括本队在内，所有人的榜单都停在封榜时刻；提交记录仍会保留。</small></span>
+                </label>
+              </fieldset>
+              <label class="switch-row">
+                <span><strong>自动轮询提交</strong><small>按各平台设置的间隔检测新提交。</small></span>
+                <input type="checkbox" id="setAutoPoll" class="switch" />
+              </label>
+              <div class="callout">
+                <svg class="nav-icon"><use href="#i-clock"></use></svg>
+                <span>拖动顶部进度条可以回看 / 快进；拖动期间是预览，松手后才会改变真实 VP 时钟。</span>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="medals" hidden>
+              <h6>金 / 银 / 铜奖牌</h6>
+              <p class="text-muted small">
+                按正式队伍名次实时划分奖牌区间。开启后 DOMjudge 榜单会多出一列奖牌图标，并在下方显示分数线。
+              </p>
+              <label class="switch-row">
+                <span><strong>显示奖牌与分数线</strong><small>关闭后榜单只保留普通名次。</small></span>
+                <input type="checkbox" id="setMedalsEnabled" class="switch" />
+              </label>
+              <fieldset class="medal-settings">
+                <legend>奖牌比例</legend>
+                <div class="form-grid three">
+                  <label class="form-field">
+                    <span>金牌 <em>GOLD</em></span>
+                    <div class="input-group">
+                      <input id="setMedalGold" class="form-control" type="number" min="0" max="100" step="1" />
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </label>
+                  <label class="form-field">
+                    <span>银牌 <em>SILVER</em></span>
+                    <div class="input-group">
+                      <input id="setMedalSilver" class="form-control" type="number" min="0" max="100" step="1" />
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </label>
+                  <label class="form-field">
+                    <span>铜牌 <em>BRONZE</em></span>
+                    <div class="input-group">
+                      <input id="setMedalBronze" class="form-control" type="number" min="0" max="100" step="1" />
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </label>
+                </div>
+              </fieldset>
+              <label class="switch-row">
+                <span><strong>仅正式队伍参与奖牌</strong><small>非正式队伍仍显示在榜单，但不占奖牌名额。</small></span>
+                <input type="checkbox" id="setMedalOfficialOnly" class="switch" />
+              </label>
+              <div class="callout" id="medalPreviewBox">
+                <svg class="nav-icon"><use href="#i-medal"></use></svg>
+                <span>保存后按当前榜单实时计算奖牌线。</span>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="data" hidden>
+              <h6>数据与现场安全</h6>
+              <p class="text-muted small">
+                所有内容存储在本机。关闭浏览器、刷新页面甚至重启程序都不会清空当前 VP。
+              </p>
+              <div class="data-summary" id="dataSummary"></div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btnExport">
+                  <svg class="nav-icon"><use href="#i-download"></use></svg>导出比赛记录
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btnImportRanklist">
+                  <svg class="nav-icon"><use href="#i-upload"></use></svg>导入新榜单
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLoadSample">
+                  <svg class="nav-icon"><use href="#i-file"></use></svg>载入示例榜单
+                </button>
+              </div>
+              <div class="danger-zone">
+                <h6>重新开始</h6>
+                <p class="small text-muted">
+                  清空本队提交记录并把时钟归零。队伍与检测配置会保留；重置前会自动备份到 <code>data/backups/</code>。
+                </p>
+                <button type="button" class="btn btn-danger btn-sm" id="btnResetSession">重置当前 VP</button>
+              </div>
+              <div class="danger-zone subtle">
+                <h6>允许重新检测已删除的提交</h6>
+                <p class="small text-muted">
+                  删除自动检测到的提交时，本程序会记住它并阻止它再次出现。清除忽略列表后，下次轮询可能重新拉回这些提交。
+                </p>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btnClearIgnored">
+                  清除忽略列表 <span class="badge bg-secondary" id="ignoredCount">0</span>
+                </button>
+              </div>
+              <div class="callout">
+                <svg class="nav-icon"><use href="#i-lock"></use></svg>
+                <span>本程序只会监听 <code>127.0.0.1</code>，默认不向局域网开放。</span>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="dialog-footer">
+          <span class="text-muted small" id="settingsHint">点击保存后写入本机配置</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>取消</button>
+          <button type="submit" class="btn btn-primary btn-sm">
+            <svg class="nav-icon"><use href="#i-check"></use></svg>保存设置
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog wide" id="detectDialog">
+      <form id="detectForm" class="dialog-card" novalidate>
+        <div class="dialog-header">
+          <h5 class="dialog-title">平台监控与自动检测</h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body detect-body">
+          <section class="detect-block" data-detect-block="cf">
+            <div class="detect-block-head">
+              <span class="source-logo cf">CF</span>
+              <div>
+                <h6>Codeforces <small>Group 虚拟比赛 / Gym / 官方比赛</small></h6>
+                <p class="text-muted small">自动读取比赛 Status 提交流，按 Handle 识别本队提交。</p>
+              </div>
+            </div>
+            <div class="callout">
+              <svg class="nav-icon"><use href="#i-wifi"></use></svg>
+              <span>
+                公开比赛与绝大多数 Group 比赛<strong>无需 Cookie</strong>：填入比赛链接和你的 CF Handle 即可。
+                程序会用系统 <code>curl.exe</code> 读取 Status 页面，并按作者旁的 VP 计时折算比赛内时间。
+              </span>
+            </div>
+            <div class="form-grid">
+              <label class="form-field span-2">
+                <span>CF 比赛链接 <em class="req">*</em></span>
+                <input id="detectCfUrl" class="form-control" placeholder="https://codeforces.com/gym/105000 或 https://codeforces.com/contest/1234" spellcheck="false" />
+                <small>可粘贴比赛页面链接，或浏览器里 “Copy as cURL” 的整段命令。</small>
+              </label>
+              <label class="form-field span-2">
+                <span>CF 用户名 / Handle <em class="req">*</em></span>
+                <input id="detectCfHandles" class="form-control" placeholder="tourist, Benq（多人用英文逗号分隔）" spellcheck="false" />
+                <small>按 Handle 过滤，只有这些账号的提交会进入本队榜单。</small>
+              </label>
+              <label class="form-field span-2">
+                <span>Cookie <small>私人 Mashup / 私有 Group / 在线交题必填</small></span>
+                <textarea id="detectCfCookie" class="form-control" rows="2" placeholder="粘贴浏览器 Cookie，或 F12 → Network 右键带 ⚙️ 图标的请求 → 复制为 cURL (bash) / (cmd)" spellcheck="false"></textarea>
+                <small>支持 <code>复制为 cURL (bash)</code>、<code>cURL (cmd)</code>、<code>PowerShell</code>、<code>fetch</code>。<strong>注意：CF 开启了 Service Worker，请勿右键标有「(自 service worker)」的行（无 Cookie），应右键其下方带齿轮图标「⚙️」的请求！</strong></small>
+              </label>
+              <label class="check-row" id="detectCfClearRow" hidden>
+                <input type="checkbox" id="detectCfClearCookie" />
+                <span>清除已保存的 Cookie</span>
+              </label>
+            </div>
+            <label class="switch-row">
+              <span><strong>开启 Codeforces 自动检测</strong><small>开始 VP 后按设置的间隔自动同步。</small></span>
+              <input type="checkbox" id="detectCfEnabled" class="switch" />
+            </label>
+            <div class="detect-foot">
+              <span class="detect-state" id="detectCfState">未启动</span>
+              <button type="button" class="btn btn-primary btn-sm" id="detectCfSync">
+                <svg class="nav-icon"><use href="#i-wifi"></use></svg>立即检测连接并同步
+              </button>
+            </div>
+            <pre class="test-result" id="detectCfResult" hidden></pre>
+          </section>
+
+          <section class="detect-block" data-detect-block="qoj">
+            <div class="detect-block-head">
+              <span class="source-logo qoj">Q</span>
+              <div>
+                <h6>QOJ <small>https://qoj.ac</small></h6>
+                <p class="text-muted small">读取比赛提交页，按登录账号或 Submitter 过滤。</p>
+              </div>
+            </div>
+            <div class="callout">
+              <svg class="nav-icon"><use href="#i-lock"></use></svg>
+              <span>
+                QOJ 提交流需要登录凭据：粘贴 <code>__Host-UOJSESSID=...</code>、Session token，
+                或已登录页面的 cURL（F12 → Network → Copy as cURL）。
+              </span>
+            </div>
+            <div class="form-grid">
+              <label class="form-field span-2">
+                <span>QOJ 比赛链接 / 编号 <em class="req">*</em></span>
+                <input id="detectQojContestUrl" class="form-control" placeholder="https://qoj.ac/contest/3945 或 3945" spellcheck="false" />
+                <small>程序会自动转换为比赛提交页。</small>
+              </label>
+              <label class="form-field span-2">
+                <span>QOJ 用户名 <small>Submitter，选填</small></span>
+                <input id="detectQojUsername" class="form-control" placeholder="多人用英文逗号分隔" spellcheck="false" />
+                <small>留空时尝试从已登录页面自动识别。</small>
+              </label>
+              <label class="form-field span-2">
+                <span>QOJ Cookie <small>登录凭据，必填</small></span>
+                <textarea id="detectQojCookie" class="form-control" rows="2" placeholder="__Host-UOJSESSID=xxxx... 或直接粘贴 token / cURL" spellcheck="false"></textarea>
+              </label>
+              <label class="check-row" id="detectQojClearRow" hidden>
+                <input type="checkbox" id="detectQojClearCookie" />
+                <span>清除已保存的 Cookie</span>
+              </label>
+              <div class="form-field span-2">
+                <span>VP 开始时间 <small>此前提交会被忽略</small></span>
+                <div class="inline-row">
+                  <input id="detectQojStart" class="form-control" type="datetime-local" step="1" />
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="detectQojStartNow">当前</button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="detectQojStartClear">清空</button>
+                </div>
+                <small>开始 VP 时自动填入；用于过滤历史提交并折算比赛内耗时。</small>
+              </div>
+            </div>
+            <label class="switch-row">
+              <span><strong>开启 QOJ 自动检测</strong><small>开始 VP 后按设置的间隔自动同步。</small></span>
+              <input type="checkbox" id="detectQojEnabled" class="switch" />
+            </label>
+            <div class="detect-foot">
+              <span class="detect-state" id="detectQojState">未启动</span>
+              <button type="button" class="btn btn-primary btn-sm" id="detectQojSync">
+                <svg class="nav-icon"><use href="#i-wifi"></use></svg>立即检测连接并同步
+              </button>
+            </div>
+            <pre class="test-result" id="detectQojResult" hidden></pre>
+          </section>
+        </div>
+        <div class="dialog-footer">
+          <span class="text-muted small" id="detectHint">配置保存在本机；开始 VP 后自动检测。</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>取消</button>
+          <button type="submit" class="btn btn-primary btn-sm">
+            <svg class="nav-icon"><use href="#i-check"></use></svg>保存并应用
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog wide" id="submitDialog">
+      <form id="submitForm" class="dialog-card" novalidate>
+        <div class="dialog-header">
+          <h5 class="dialog-title">
+            <svg class="nav-icon"><use href="#i-send"></use></svg>
+            在线交题
+            <span class="badge bg-secondary" id="submitClockPill">0:00:00</span>
+          </h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body submit-body">
+          <div class="submit-platform-row">
+            <button type="button" class="submit-plat-card active" data-submit-source="qoj" id="submitPlatQoj">
+              <span class="source-logo qoj">Q</span>
+              <span class="submit-plat-copy">
+                <strong>QOJ</strong>
+                <small id="submitQojState">检测配置中…</small>
+              </span>
+            </button>
+            <button type="button" class="submit-plat-card" data-submit-source="cf" id="submitPlatCf">
+              <span class="source-logo cf">CF</span>
+              <span class="submit-plat-copy">
+                <strong>Codeforces</strong>
+                <small id="submitCfState">检测配置中…</small>
+              </span>
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnSubmitOpenDetect" title="打开完整平台监控与凭据设置">
+              <svg class="nav-icon"><use href="#i-gear"></use></svg>平台凭据
+            </button>
+          </div>
+
+          <div class="submit-quick-config" id="submitQuickConfig" hidden>
+            <div class="submit-quick-head">
+              <strong id="submitQuickTitle">快速配置交题凭据</strong>
+              <small class="text-muted">只需粘贴一次比赛链接与浏览器登录 Cookie（或整段 Copy as cURL (bash)/(cmd)）；CF 请在 F12 Network 右键带齿轮图标「⚙️」的请求复制（勿选「(自 service worker)」行）。</small>
+            </div>
+            <div class="form-grid">
+              <label class="form-field span-2">
+                <span id="submitQuickUrlLabel">比赛链接</span>
+                <input id="submitQuickUrl" class="form-control" spellcheck="false" placeholder="https://qoj.ac/contest/3945" />
+              </label>
+              <label class="form-field span-2">
+                <span id="submitQuickCookieLabel">登录 Cookie / Copy as cURL</span>
+                <textarea id="submitQuickCookie" class="form-control" rows="2" spellcheck="false" placeholder="粘贴 __Host-UOJSESSID=... 或浏览器 F12 → Copy as cURL"></textarea>
+              </label>
+            </div>
+            <div class="inline-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btnSubmitSaveQuick">
+                <svg class="nav-icon"><use href="#i-check"></use></svg>保存凭据并连接
+              </button>
+              <span class="text-muted small" id="submitQuickHint"></span>
+            </div>
+          </div>
+
+          <div>
+            <div class="form-label">选择题目 <small class="text-muted" id="submitProblemTitle">—</small></div>
+            <div class="problem-picker" id="submitProblems"></div>
+          </div>
+
+          <div class="form-grid two submit-controls-grid">
+            <div class="form-field">
+              <span>语言 / 编译器</span>
+              <div class="inline-row">
+                <select id="submitLang" class="form-control"></select>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefreshLangs" title="从比赛提交页实时读取可用编译器列表">
+                  <svg class="nav-icon"><use href="#i-refresh"></use></svg>刷新
+                </button>
+              </div>
+            </div>
+            <div class="form-field">
+              <span>从本地加载代码文件 <small>自动识别题号与语言</small></span>
+              <label class="submit-file-picker" id="submitDropZone">
+                <input type="file" id="submitFileInput" accept=".cpp,.cc,.cxx,.c++,.c,.py,.java,.rs,.kt,.kts,.go,.txt" />
+                <svg class="nav-icon"><use href="#i-code"></use></svg>
+                <span id="submitFileName">选择或拖入 .cpp / .py / .java 文件…</span>
+              </label>
+            </div>
+          </div>
+
+          <label class="form-field">
+            <span>源代码 <small id="submitCodeStats">0 行 · 0 B</small></span>
+            <textarea
+              id="submitCode"
+              class="form-control code-textarea"
+              rows="11"
+              spellcheck="false"
+              placeholder="在此粘贴代码，或直接将本地源码文件（如 A.cpp）拖入此窗口…"
+            ></textarea>
+          </label>
+
+          <div class="callout submit-cli-tip">
+            <svg class="nav-icon"><use href="#i-code"></use></svg>
+            <span>
+              终端一键交题：Windows 运行 <code>.\submit.bat A.cpp</code>，WSL2 Ubuntu 运行 <code>./submit A.cpp</code>（支持 <code>-p B -l py -y</code>，自动等待评测结果）。
+            </span>
+          </div>
+          <pre class="test-result" id="submitResultBox" hidden></pre>
+        </div>
+        <div class="dialog-footer">
+          <label class="submit-autostart">
+            <input type="checkbox" id="submitAutoStart" checked />
+            <span>未开赛时自动开始 VP 计时</span>
+          </label>
+          <span class="text-muted small" id="submitHint">提交后自动追踪评测结果并计入本队榜单</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>取消</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="submitSendBtn">
+            <svg class="nav-icon"><use href="#i-send"></use></svg>提交代码
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog" id="manualDialog">
+      <form id="manualForm" class="dialog-card" novalidate>
+        <div class="dialog-header">
+          <h5 class="dialog-title">离线补录</h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <p class="text-muted small">
+            用于自动检测失败时手动补一发。它和自动检测到的提交完全等价，会计入罚时与排名，也可以随时删除。
+          </p>
+          <div class="form-label">题目</div>
+          <div class="problem-picker" id="manualProblems"></div>
+          <p class="form-help" id="manualProblemHint">选择一道题</p>
+
+          <div class="form-grid two">
+            <div>
+              <div class="form-label">评测结果</div>
+              <div class="verdict-picker" id="verdictPicker">
+                <button type="button" data-verdict="AC" class="active">AC</button>
+                <button type="button" data-verdict="WA">WA</button>
+                <button type="button" data-verdict="TLE">TLE</button>
+                <button type="button" data-verdict="RTE">RE</button>
+                <button type="button" data-verdict="MLE">MLE</button>
+                <button type="button" data-verdict="CE">CE</button>
+              </div>
+            </div>
+            <div id="attemptWrap">
+              <label class="form-label" for="manualAttempt">第几发通过</label>
+              <input id="manualAttempt" class="form-control" type="number" min="1" max="99" step="1" value="1" />
+              <p class="form-help" id="attemptHint">第 1 发通过，不计额外罚时。</p>
+            </div>
+          </div>
+
+          <details class="advanced">
+            <summary>自定义提交时间（可选）</summary>
+            <div class="inline-row">
+              <input id="manualTime" class="form-control" placeholder="HH:MM:SS，留空使用当前 VP 时间" autocomplete="off" />
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="manualTimeNow">设为当前</button>
+            </div>
+          </details>
+
+          <div class="manual-preview" id="manualPreview">
+            <div><span>题号</span><strong>—</strong></div>
+            <div><span>预计罚时</span><strong>—</strong></div>
+            <div><span>提交时刻</span><strong>—</strong></div>
+          </div>
+          <div class="callout warn" id="manualFreezeNote" hidden>
+            <svg class="nav-icon"><use href="#i-lock"></use></svg>
+            <span>当前处于封榜阶段。补录会进入本队记录，但公开榜单是否显示取决于你的封榜规则。</span>
+          </div>
+        </div>
+        <div class="dialog-footer">
+          <span class="text-muted small">补录后可删除任意一条记录</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>取消</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="manualSubmitBtn">
+            <svg class="nav-icon"><use href="#i-plus"></use></svg>写入提交
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog wide" id="subsDialog">
+      <div class="dialog-card">
+        <div class="dialog-header">
+          <h5 class="dialog-title">提交记录 <span class="badge bg-secondary" id="subsCount">0</span></h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <div class="detector-strip" id="detectorList">
+            <div class="detector-row" data-source="cf">
+              <span class="source-logo cf">CF</span>
+              <div class="detector-copy">
+                <strong>Codeforces</strong>
+                <span class="detector-status" id="cfStatus">未配置</span>
+              </div>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-sync="cf" aria-label="立即同步 Codeforces">
+                <svg class="nav-icon"><use href="#i-refresh"></use></svg>
+              </button>
+            </div>
+            <div class="detector-row" data-source="qoj">
+              <span class="source-logo qoj">Q</span>
+              <div class="detector-copy">
+                <strong>QOJ</strong>
+                <span class="detector-status" id="qojStatus">未配置</span>
+              </div>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-sync="qoj" aria-label="立即同步 QOJ">
+                <svg class="nav-icon"><use href="#i-refresh"></use></svg>
+              </button>
+            </div>
+            <div class="detector-foot">
+              <span id="syncSummary">未启用自动检测</span>
+            </div>
+          </div>
+          <table class="table subs-table">
+            <thead>
+              <tr>
+                <th style="width: 8em">time</th>
+                <th style="width: 4em">prob</th>
+                <th style="width: 6em">verdict</th>
+                <th>team / detail</th>
+                <th style="width: 3em"></th>
+              </tr>
+            </thead>
+            <tbody id="submissionList"></tbody>
+          </table>
+          <p class="nodata" id="subsEmpty">还没有提交记录。检测到提交，或使用离线补录。</p>
+        </div>
+        <div class="dialog-footer">
+          <span class="text-muted small">删除自动检测来源的记录会加入忽略列表，之后不会再次同步。</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSubmitFromSubs">
+            <svg class="nav-icon"><use href="#i-send"></use></svg>在线交题
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnManualFromSubs">
+            <svg class="nav-icon"><use href="#i-plus"></use></svg>离线补录
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog" id="teamDialog">
+      <div class="dialog-card">
+        <div class="dialog-header">
+          <h5 class="dialog-title" id="detailTeamName">队伍</h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body" id="teamDetailBody"></div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog confirm" id="confirmDialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-body">
+          <h6 id="confirmTitle">确认操作</h6>
+          <p class="text-muted small" id="confirmMessage">此操作不可撤销。</p>
+        </div>
+        <div class="dialog-footer">
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="confirmCancel">取消</button>
+          <button type="button" class="btn btn-danger btn-sm" id="confirmOk">确认</button>
+        </div>
+      </form>
+    </dialog>
+
+    <input type="file" id="hiddenRanklistFile" accept=".json,.srk.json,application/json" hidden />
+    <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

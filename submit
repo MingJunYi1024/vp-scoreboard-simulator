@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 解析脚本真实所在目录（支持软链接 ln -s 到 ~/.local/bin/submit 或 /usr/local/bin/submit）
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+SUBMIT_JS="$SCRIPT_DIR/tools/submit.js"
+
+# 1. 原生 Linux / 已在 WSL 中安装 Linux node：直接执行（tools/submit.js 内置 WSL NAT -> curl.exe 自动穿透）
+if command -v node >/dev/null 2>&1; then
+  exec node "$SUBMIT_JS" "$@"
+fi
+
+# 2. WSL2 环境未安装 Linux node，但可直接通过 WSL Interop 调用 Windows 宿主机的 node.exe
+NODE_EXE=""
+if command -v node.exe >/dev/null 2>&1; then
+  NODE_EXE="$(command -v node.exe)"
+elif [ -x "/mnt/c/Program Files/nodejs/node.exe" ]; then
+  NODE_EXE="/mnt/c/Program Files/nodejs/node.exe"
+elif command -v cmd.exe >/dev/null 2>&1; then
+  WIN_NODE_RAW="$(cmd.exe /c "where node" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
+  if [ -n "$WIN_NODE_RAW" ] && command -v wslpath >/dev/null 2>&1; then
+    NODE_EXE="$(wslpath -u "$WIN_NODE_RAW")"
+  fi
+fi
+
+if [ -n "$NODE_EXE" ] && command -v wslpath >/dev/null 2>&1; then
+  WIN_SUBMIT_JS="$(wslpath -w "$SUBMIT_JS")"
+  CONVERTED_ARGS=()
+  for arg in "$@"; do
+    if [[ "$arg" != -* ]] && [ -e "$arg" ]; then
+      CONVERTED_ARGS+=("$(wslpath -w "$arg")")
+    else
+      CONVERTED_ARGS+=("$arg")
+    fi
+  done
+  exec "$NODE_EXE" "$WIN_SUBMIT_JS" "${CONVERTED_ARGS[@]}"
+fi
+
+echo "错误：未在当前环境找到 Node.js (node 或 Windows node.exe)。" >&2
+exit 1
