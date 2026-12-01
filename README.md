@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-green.svg)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/Tests-70%20passing-brightgreen.svg)](#单元测试)
+[![Tests](https://img.shields.io/badge/Tests-86%20passing-brightgreen.svg)](#单元测试)
 [![DOMjudge UI](https://img.shields.io/badge/UI-DOMjudge%209%20Style-blueviolet.svg)](#界面与交互)
 [![Zero Dependency](https://img.shields.io/badge/Dependencies-0%20(Pure%20Node.js)-orange.svg)](#技术架构)
 
@@ -78,7 +78,7 @@ npm start
 ## 📖 使用指南
 
 ### 1. 导入与切换比赛榜单
-- 首次启动程序时，会自动载入根目录下自带的示例榜单（**2025 ICPC 西安区域赛公开数据**），开箱即可体验完整流程。
+- 首次启动程序时，会自动载入根目录下自带的示例榜单（**2025 ICPC 西安站、2026 CCPC 长春站、2025 ICPC 香港站、2026 ICPC 成都站**等公开比赛数据），开箱即可体验完整流程。
 - 如需训练新比赛：
   1. 在 [Rankland](https://rankland.org) 或 XCPCIO 导出比赛的 `.srk.json` 榜单文件；
   2. 点击排行榜顶栏 **Jury → 导入榜单…**，选择该 `.srk.json` 即可一键载入；
@@ -215,7 +215,10 @@ npm start
 │   ├── submit.js               # 跨平台 Node.js 命令行交题脚本
 │   ├── tls-fetch.py            # 特殊网络环境下的 TLS 代理辅助
 │   └── vp-daemon.ps1           # Windows PowerShell 后台守护与任务栏托盘实现
-├── icpc2025xi_an.srk.json      # 内置 2025 ICPC 西安站公开示例榜单
+├── icpc2025xi_an.srk.json      # 内置示例榜单：2025 ICPC 西安站（公开数据，测试夹具）
+├── ccpc2026changchun.srk.json  # 内置示例榜单：2026 CCPC 长春站（公开数据）
+├── icpc2025hongkong.srk.json    # 内置示例榜单：2025 ICPC 香港站（公开数据）
+├── icpc2026chengdu.srk.json     # 内置示例榜单：2026 ICPC 成都站（公开数据）
 ├── submit.bat                  # Windows 终端一键交题入口
 ├── submit                      # WSL2 Ubuntu / Linux 终端一键交题脚本
 ├── start.bat                   # Windows 前台启动脚本
@@ -236,18 +239,18 @@ npm start
 npm test
 ```
 
-所有 70 项测试均应通过：
+所有 86 项测试均应通过：
 ```text
 ✔ 示例榜单结构可解析
 ✔ 终榜计算与榜单原始 score 完全一致
 ✔ 封榜时刻的对手成绩被冻结，本队可保持实时
 ✔ CCPC 公开阈值三种模式与本队 VP 过题计入阈值
 ✔ CCPC 封榜前各队独立四级动态题目顺序（严格对齐官方 PDF 规则）
-✔ 2025 ICPC 西安站真实榜单在 CCPC 模式下排名积分与经典模式严格一致
+✔ 公开示例榜单在 CCPC 模式下排名积分与经典模式严格一致
 ✔ QOJ 比赛题号发现、题目提交表单解析与端到端模拟交题
 ✔ Codeforces 提交地址归一化、编译器匹配、端到端交题与重复代码报错识别
 ...
-ℹ tests 70, pass 70, fail 0
+ℹ tests 86, pass 86, fail 0
 ```
 
 ---
@@ -273,6 +276,14 @@ node --use-env-proxy server.js --open
 1. 运行 `stop.bat` 停止服务；
 2. 直接删除 `data` 文件夹；
 3. 重新启动服务即可重新生成干净环境。
+
+---
+
+## 🤖 AI 协助声明
+
+本项目在开发过程中使用了 **豆包（Doubao，字节跳动出品的 AI 助手）** 协助完成代码编写、问题调试、单元测试补充与文档整理；功能设计、赛制规则核对与最终代码均由项目作者审定。AI 仅作为辅助工具，其产出不代表任何官方背书。
+
+仓库中不包含任何平台账号 Cookie、会话凭证或个人提交记录；账号与凭据仅保存在本地 `data/` 目录，该目录已被 `.gitignore` 排除，不会进入代码仓库。
 
 ---
 
