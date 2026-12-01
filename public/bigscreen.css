@@ -1,0 +1,824 @@
+/* -------------------------------------------------------------------------- */
+/* 大屏榜（Big Screen）                                                        */
+/*                                                                             */
+/* 投屏专用：深色、大字号，一屏固定 30 队；只保留「队伍 + 每题通过情况」，        */
+/* 每 3 分钟整体向下滚动一页。                                                 */
+/* -------------------------------------------------------------------------- */
+
+:root {
+  --bs-row-h: 32px;
+  --bs-col-rank: 72px;
+  /* 队伍列给足宽度：长队名要能看全，题目列相应收窄（参考 PTA 网络赛布局） */
+  --bs-col-team: minmax(360px, 5.5fr);
+  --bs-col-solved: 84px;
+  /* 罚时列：过题数旁边跟一列罚时，宽一点点让 4 位数也放得下 */
+  --bs-col-penalty: 92px;
+  --bs-bg: #05070c;
+  --bs-panel: #0b1018;
+  --bs-line: rgba(255, 255, 255, 0.07);
+  --bs-text: #e9eef7;
+  --bs-muted: #7c889d;
+  --bs-accent: #f5b73d;
+  --bs-ok: #43b96d;
+  --bs-ok-dim: #1f6f42;
+  --bs-bad: #b8433f;
+  --bs-bad-dim: #6d2321;
+  --bs-pending: #d9a12b;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: radial-gradient(circle at 20% 0%, #111a26 0%, var(--bs-bg) 46%, #02050a 100%);
+  background-color: var(--bs-bg);
+  color: var(--bs-text);
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui,
+    -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.bs-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 12px 22px 10px;
+  gap: 9px;
+  position: relative;
+}
+
+/* ------------------------------------------------------------------ header */
+/* 标题区刻意压低：比赛期间观众看的是队伍和过题情况，榜单要占主体。 */
+
+.bs-header {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex: 0 0 auto;
+}
+
+.bs-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bs-titles {
+  min-width: 0;
+}
+
+.bs-title {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-sub {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--bs-muted);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-clock {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.bs-clock-main {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.bs-clock-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--bs-muted);
+  letter-spacing: 0.1em;
+}
+
+.bs-pager {
+  flex: 0 0 auto;
+  min-width: 214px;
+  padding: 6px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--bs-line);
+  text-align: right;
+}
+
+.bs-page-range {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--bs-accent);
+  letter-spacing: 0.03em;
+}
+
+.bs-page-meta {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--bs-muted);
+  letter-spacing: 0.06em;
+}
+
+.bs-page-meta b {
+  color: #cfd8e6;
+  font-weight: 600;
+}
+
+.bs-badges {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 3px;
+  line-height: 1;
+}
+
+.bs-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.08em;
+  border: 1px solid transparent;
+  color: var(--bs-muted);
+  background: rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+
+.bs-badge.on {
+  color: #1a1206;
+  background: var(--bs-accent);
+  border-color: var(--bs-accent);
+  font-weight: 700;
+}
+
+.bs-badge.frozen {
+  color: #ffe2a1;
+  border-color: rgba(245, 183, 61, 0.45);
+  background: rgba(245, 183, 61, 0.12);
+}
+
+.bs-badge.live {
+  color: #9fe3b5;
+  border-color: rgba(67, 185, 109, 0.4);
+  background: rgba(67, 185, 109, 0.12);
+}
+
+.bs-badge.live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: #43b96d;
+  vertical-align: middle;
+  animation: bsPulse 2s ease-in-out infinite;
+}
+
+.bs-badge.offline {
+  color: #ffb4ae;
+  border-color: rgba(184, 67, 63, 0.5);
+  background: rgba(184, 67, 63, 0.14);
+}
+
+/* 大屏参数入口：投屏现场不改主页面也能调整队伍数 / 翻页间隔 */
+.bs-config-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfd8e6;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.bs-config-toggle svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  opacity: 0.85;
+}
+
+.bs-config-toggle:hover,
+.bs-config-toggle[aria-expanded="true"] {
+  color: #fff;
+  border-color: rgba(245, 183, 61, 0.6);
+  background: rgba(245, 183, 61, 0.16);
+}
+
+.bs-config {
+  position: absolute;
+  z-index: 30;
+  top: 76px;
+  right: 22px;
+  width: 320px;
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0c1219;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.bs-config[hidden] {
+  display: none;
+}
+
+.bs-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.bs-config-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.bs-config-close {
+  border: none;
+  background: transparent;
+  color: var(--bs-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.bs-config-close:hover {
+  color: #fff;
+}
+
+.bs-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.bs-config-row > span:first-child {
+  font-size: 13px;
+  color: #dfe7f4;
+}
+
+.bs-config-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--bs-muted);
+}
+
+.bs-config-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.bs-config-input input {
+  width: 76px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-config-input input:focus {
+  outline: none;
+  border-color: rgba(245, 183, 61, 0.7);
+  background: rgba(245, 183, 61, 0.1);
+}
+
+.bs-config-input em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--bs-muted);
+}
+
+.bs-config-note,
+.bs-config-status {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--bs-muted);
+}
+
+.bs-config-status[data-tone="ok"] {
+  color: #8ef2b6;
+}
+
+.bs-config-status[data-tone="err"] {
+  color: #ffb4ae;
+}
+
+.bs-config-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bs-config-apply,
+.bs-config-cancel {
+  padding: 6px 16px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.bs-config-apply {
+  background: var(--bs-accent);
+  color: #1a1206;
+  font-weight: 700;
+}
+
+.bs-config-apply:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.bs-config-cancel {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #cfd8e6;
+}
+
+.bs-progress {
+  flex: 0 0 auto;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.bs-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2f7ad6, var(--bs-accent));
+  transition: width 0.6s linear;
+}
+
+/* ------------------------------------------------------------------- table */
+
+.bs-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--bs-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  overflow: hidden;
+}
+
+.bs-head,
+.bs-row {
+  display: grid;
+  grid-template-columns: var(
+    --bs-cols,
+    72px minmax(360px, 5.5fr) 84px 92px
+  );
+  align-items: stretch;
+}
+
+.bs-head {
+  flex: 0 0 auto;
+  height: 44px;
+  background: rgba(6, 10, 16, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--bs-muted);
+}
+
+.bs-hcell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-right: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.bs-hcell:last-child {
+  border-right: none;
+}
+
+.bs-hcell.rank,
+.bs-hcell.solved,
+.bs-hcell.penalty {
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.bs-hcell.team {
+  align-items: flex-start;
+  padding-left: 12px;
+}
+
+.bs-hcell.prob b {
+  font-size: 16px;
+  font-weight: 700;
+  color: #dbe4f2;
+  letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 题号前的小圆点 = 这道题一血的颜色，和格子里的一血颜色一一对应 */
+.bs-hcell.prob:not(.blind) b::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fb, #6b7788);
+  flex: 0 0 auto;
+}
+
+.bs-hcell.prob i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--bs-muted);
+  letter-spacing: 0;
+}
+
+.bs-hcell.prob.blind b {
+  color: var(--bs-muted);
+}
+
+.bs-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.bs-track {
+  transform: translate3d(0, 0, 0);
+}
+
+.bs-row {
+  height: var(--bs-row-h);
+  font-size: calc(var(--bs-row-h) * 0.42);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  background: transparent;
+  position: relative;
+  /* 行高固定：任何内容（徽标、长队名）都不能把行撑高，保证所有行严格等距。 */
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 上升中的队伍：整行不透明 + 浮起，滚过其它行时下面的字不会透出来 */
+.bs-row.flipping {
+  z-index: 4;
+  background: #0d1520;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+
+.bs-row.flipping.is-own {
+  background: linear-gradient(90deg, rgba(47, 122, 214, 0.5), #0d1520 62%);
+}
+
+.bs-row.is-own {
+  background: linear-gradient(90deg, rgba(47, 122, 214, 0.22), rgba(47, 122, 214, 0.04));
+}
+
+.bs-row.is-own::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #4f9bf0;
+}
+
+.bs-rank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--bs-row-h) * 0.46);
+  font-weight: 700;
+  color: #aebbcd;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-row.medal-gold .bs-rank {
+  color: var(--bs-accent);
+}
+
+.bs-rise {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 231, 160, 0.55);
+  background: rgba(110, 231, 160, 0.16);
+  font-size: calc(var(--bs-row-h) * 0.3);
+  font-weight: 700;
+  line-height: 1.55;
+  color: #8ef2b6;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: bsRiseBadge 6s ease-out forwards;
+}
+
+.bs-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 12px;
+  /* 给右侧的「↑N」徽标留出固定空位，避免它出现时把队名挤走。 */
+  padding-right: 46px;
+  position: relative;
+  border-left: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.bs-name {
+  font-weight: 600;
+  color: #eef3fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+
+.bs-org {
+  font-size: 0.72em;
+  color: var(--bs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bs-you {
+  font-size: 0.6em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #2f7ad6;
+  color: #fff;
+  letter-spacing: 0.08em;
+  flex: 0 0 auto;
+}
+
+.bs-solved,
+.bs-penalty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: calc(var(--bs-row-h) * 0.44);
+  color: #dfe7f4;
+  border-left: 1px solid rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* 罚时比题数弱一档：数字更小、颜色更沉，避免抢过题数的视觉重心 */
+.bs-penalty {
+  font-size: calc(var(--bs-row-h) * 0.34);
+  font-weight: 600;
+  color: #9fadc4;
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.45);
+  line-height: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+.bs-cell b {
+  font-size: calc(var(--bs-row-h) * 0.4);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bs-cell i {
+  font-style: normal;
+  font-size: calc(var(--bs-row-h) * 0.27);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.bs-cell.on {
+  background: linear-gradient(180deg, #2c9c5c, #1e7644);
+  color: #ffffff;
+}
+
+.bs-cell.on.first {
+  /* 一血：颜色由该题在调色板里的位置决定（--fb 由 JS 按题号写入） */
+  background: var(--fb, #8a4ac9);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.bs-cell.on.first b {
+  font-weight: 800;
+}
+
+.bs-cell.off {
+  background: linear-gradient(180deg, #7a2a28, #57201f);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.bs-cell.pending {
+  background: linear-gradient(180deg, #b98a22, #8a6515);
+  color: #fff8e6;
+}
+
+.bs-cell.blind {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.05) 6px,
+    rgba(255, 255, 255, 0.02) 6px,
+    rgba(255, 255, 255, 0.02) 12px
+  );
+  color: var(--bs-muted);
+}
+
+.bs-cell.empty {
+  background: rgba(255, 255, 255, 0.012);
+}
+
+/* 新通过的一格闪一下，方便投屏时一眼看到 */
+.bs-cell.just-ac {
+  animation: bsCellAc 3.2s ease-out;
+}
+
+.bs-row.bs-flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(110, 231, 160, 0.55);
+  animation: bsRowFlash 3.2s ease-out forwards;
+}
+
+/* ------------------------------------------------------------------- misc */
+
+.bs-empty[hidden] {
+  display: none;
+}
+
+.bs-empty {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--bs-muted);
+  font-size: 20px;
+  line-height: 1.8;
+  letter-spacing: 0.04em;
+}
+
+.bs-empty b {
+  color: #e9eef7;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.bs-hint {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.42);
+  background: rgba(5, 7, 12, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.bs-hint.fade {
+  opacity: 0;
+}
+
+@keyframes bsPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes bsRiseBadge {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes bsRowFlash {
+  0% {
+    background: rgba(110, 231, 160, 0.22);
+    opacity: 1;
+  }
+  70% {
+    background: rgba(110, 231, 160, 0.06);
+    opacity: 1;
+  }
+  100% {
+    background: rgba(110, 231, 160, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes bsCellAc {
+  0% {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 18px rgba(255, 255, 255, 0.5);
+  }
+  60% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 0 6px rgba(255, 255, 255, 0.2);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-cell.just-ac,
+  .bs-row.bs-flash::after,
+  .bs-rise,
+  .bs-badge.live::before {
+    animation: none;
+  }
+}

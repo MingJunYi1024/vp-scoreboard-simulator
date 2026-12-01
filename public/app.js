@@ -262,6 +262,7 @@ function durationMs() {
 }
 
 function freezeMs() {
+  if (S.settings?.freezeMode === "off") return 0;
   const raw = S.ranklist?.contest?.freezeMs ?? S.session?.freezeMs ?? 0;
   return resolveEffectiveFreezeMs(raw, durationMs(), S.settings?.scoreboardMode);
 }
@@ -1078,6 +1079,7 @@ function renderRow(row, board, problems, medalsOn, rankInfo) {
         main = cell.a == null ? "AC" : String(cell.a);
       } else if (cell.pending) {
         cls = "score_pending";
+        main = "?";
       } else if (cell.t > 0) {
         cls = "score_incorrect";
       }
@@ -1091,7 +1093,12 @@ function renderRow(row, board, problems, medalsOn, rankInfo) {
             )}</i>`
           : "";
       let title;
-      if (hideAlias && !row.isOwn) {
+      if (cell.pending && !cell.s) {
+        title =
+          hideAlias && !row.isOwn
+            ? `?（未公开题号）· 封榜中，结果未揭晓（${tries}）`
+            : `${problem.alias} · 封榜中，结果未揭晓（${tries}）`;
+      } else if (hideAlias && !row.isOwn) {
         title = cell.s
           ? `?（未公开题号）· solved at ${cell.a} min (${tries})${cell.fb ? " · first to solve" : ""}`
           : `?（未公开题号）· ${tries}, not solved`;
@@ -1251,7 +1258,7 @@ function boardSignature(board) {
     ...board.rows.map(
       (row) =>
         `${row.id}:${row.solved}:${row.penalty}:${row.attemptsTotal}:${row.rank}:${row.medal || ""}:${
-          row.cells.map((c) => `${c.s}${c.t}/${c.frozenTries || 0}/${c.pending ? 1 : 0}`).join(",")
+          row.cells.map((c) => `${c.s}${c.t}/${c.frozenTries || 0}/${c.pending ? 1 : 0}/${c.fb ? 1 : 0}`).join(",")
         }:${board.ccpc?.blindActive && row.displayOrder ? row.displayOrder.map((d) => d.problemIndex).join(",") : ""}`,
     ),
   ].join("|");
@@ -1566,10 +1573,21 @@ function fillSettingsForm() {
     : "min";
   $("#setCcpcFixedCount").value = String(ccpc.fixedCount ?? 50);
   $("#setCcpcPercent").value = String(ccpc.percent ?? 20);
-  const mode = S.settings.freezeMode === "all" ? "all" : "others";
+  const mode =
+    S.settings.freezeMode === "all" || S.settings.freezeMode === "off"
+      ? S.settings.freezeMode
+      : "others";
   $("#setFreezeOthers").checked = mode === "others";
   $("#setFreezeAll").checked = mode === "all";
+  if ($("#setFreezeOff")) $("#setFreezeOff").checked = mode === "off";
+  updateFreezeInfo();
   $("#setAutoPoll").checked = S.settings.autoPoll !== false;
+  const bigscreen = S.settings.bigscreen || {};
+  const sizeInput = $("#setBigscreenSize");
+  const intervalInput = $("#setBigscreenInterval");
+  if (sizeInput) sizeInput.value = String(bigscreen.pageSize || 30);
+  if (intervalInput) intervalInput.value = String(bigscreen.intervalSeconds || 180);
+  updateBigscreenPreview();
   const medals = S.settings.medals || {};
   $("#setMedalsEnabled").checked = medals.enabled !== false;
   $("#setMedalGold").value = String(medals.goldPct ?? 10);
@@ -1612,8 +1630,36 @@ function readMedalPercentages() {
   };
 }
 
-function updateMedalPreview() {
-  const box = refs.medalPreviewBox;
+/** 封榜信息：封榜时长到底来自榜单数据、CCPC 规则，还是被用户关掉了。 */
+function updateFreezeInfo() {
+  const box = $("#freezeInfoBox");
+  if (!box) return;
+  const icon = `<svg class="nav-icon"><use href="#i-lock"></use></svg>`;
+  const raw = Math.max(0, Number(S.ranklist?.contest?.freezeMs) || 0);
+  const total = durationMs();
+  const draftMode = $("#setModeCcpc")?.checked ? "ccpc" : "icpc";
+  const mode = $("#setFreezeAll")?.checked ? "all" : $("#setFreezeOff")?.checked ? "off" : "others";
+  const effective = resolveEffectiveFreezeMs(raw, total, draftMode);
+  const minutes = (ms) => `${Math.max(1, Math.round(ms / 60000))} 分钟`;
+  let text;
+  if (mode === "off") {
+    text =
+      raw > 0
+        ? `已关闭封榜：全程实时显示，忽略榜单自带的最后 ${minutes(Math.min(raw, total))}封榜。`
+        : "已关闭封榜：全程实时显示，不受榜单封榜数据影响。";
+  } else if (!S.ranklist) {
+    text = "导入榜单后会显示封榜时长是从哪里来的。";
+  } else if (raw > 0) {
+    text = `榜单数据自带封榜：最后 ${minutes(Math.min(raw, total))}封榜，当前按「${mode === "all" ? "全榜冻结" : "冻结对手"}」执行；封榜后只公开提交次数，看不到结果。`;
+  } else if (draftMode === "ccpc") {
+    text = `该榜单没记录封榜信息，按 CCPC 规则补最后 ${minutes(effective)}封榜；封榜后只公开提交次数、不公开结果，不想封榜请选「不封榜：全程实时」。`;
+  } else {
+    text = `该榜单是赛后终榜、没记录封榜信息，按 ICPC 规则补最后 ${minutes(effective)}封榜；封榜后只公开提交次数、不公开结果，不想封榜请选「不封榜：全程实时」。`;
+  }
+  box.innerHTML = `${icon}<span>${text}</span>`;
+}
+
+function updateMedalPreview() {  const box = refs.medalPreviewBox;
   if (!box || !S.ranklist) return;
   if (!$("#setMedalsEnabled")?.checked) {
     box.innerHTML = `<svg class="nav-icon"><use href="#i-medal"></use></svg><span>奖牌显示已关闭；保存后榜单不再显示奖牌列与分数线。</span>`;
@@ -1626,6 +1672,30 @@ function updateMedalPreview() {
   const sum = pct.goldPct + pct.silverPct + pct.bronzePct;
   const overflow = sum > 100 ? `；三档合计 ${sum}%，超出部分会自动截断` : "";
   box.innerHTML = `<svg class="nav-icon"><use href="#i-medal"></use></svg><span>当前 ${eligible} 支有效队伍：金 <strong>${counts.gold}</strong> · 银 <strong>${counts.silver}</strong> · 铜 <strong>${counts.bronze}</strong>${overflow}</span>`;
+}
+
+/** 大屏参数预览：一屏多少队、共几页、一轮播完要多久。 */
+function updateBigscreenPreview() {
+  const box = $("#bigscreenPreviewBox");
+  if (!box) return;
+  const rawSize = Number($("#setBigscreenSize")?.value);
+  const rawSeconds = Number($("#setBigscreenInterval")?.value);
+  const size = Math.min(200, Math.max(5, Number.isFinite(rawSize) && rawSize ? Math.round(rawSize) : 30));
+  const seconds = Math.min(
+    3600,
+    Math.max(10, Number.isFinite(rawSeconds) && rawSeconds ? Math.round(rawSeconds) : 180),
+  );
+  const rows = S.board?.rows?.length || S.ranklist?.teams?.length || 0;
+  if (!rows) {
+    box.innerHTML = `<svg class="nav-icon"><use href="#i-monitor"></use></svg><span>导入榜单后，这里会显示大屏一共要翻几页、一轮播完需要多久。</span>`;
+    return;
+  }
+  const pages = Math.max(1, Math.ceil(rows / size));
+  const minutes = Math.max(1, Math.round((seconds * pages) / 60));
+  box.innerHTML =
+    `<svg class="nav-icon"><use href="#i-monitor"></use></svg><span>当前榜单 <strong>${rows}</strong> 行，` +
+    `一屏 <strong>${size}</strong> 队 → 共 <strong>${pages}</strong> 页，每页停 <strong>${seconds}</strong> 秒，` +
+    `约 <strong>${minutes}</strong> 分钟播完一轮。</span>`;
 }
 
 function readCcpcDraft() {
@@ -1667,8 +1737,16 @@ function collectSettings() {
     },
     scoreboardMode: $("#setModeCcpc").checked ? "ccpc" : "icpc",
     ccpc: readCcpcDraft(),
-    freezeMode: $("#setFreezeAll").checked ? "all" : "others",
+    freezeMode: $("#setFreezeAll").checked
+      ? "all"
+      : $("#setFreezeOff")?.checked
+        ? "off"
+        : "others",
     autoPoll: $("#setAutoPoll").checked,
+    bigscreen: {
+      pageSize: Number($("#setBigscreenSize")?.value) || 30,
+      intervalSeconds: Number($("#setBigscreenInterval")?.value) || 180,
+    },
     medals: {
       enabled: $("#setMedalsEnabled").checked,
       ...readMedalPercentages(),
@@ -2892,8 +2970,14 @@ function bindEvents() {
       if (!input) return;
       input.addEventListener("input", updateCcpcPreview);
       input.addEventListener("change", updateCcpcPreview);
+      input.addEventListener("change", updateFreezeInfo);
     },
   );
+  ["setFreezeOthers", "setFreezeAll", "setFreezeOff"].forEach((id) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.addEventListener("change", updateFreezeInfo);
+  });
   ["setMedalsEnabled", "setMedalGold", "setMedalSilver", "setMedalBronze", "setMedalOfficialOnly"].forEach(
     (id) => {
       const input = document.getElementById(id);
@@ -2902,6 +2986,12 @@ function bindEvents() {
       input.addEventListener("change", updateMedalPreview);
     },
   );
+  ["setBigscreenSize", "setBigscreenInterval"].forEach((id) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.addEventListener("input", updateBigscreenPreview);
+    input.addEventListener("change", updateBigscreenPreview);
+  });
   refs.settingsForm.addEventListener("submit", saveSettings);
   refs.detectForm.addEventListener("submit", saveDetectSettings);
   refs.detectCfSync.addEventListener("click", () => detectAndSync("cf"));

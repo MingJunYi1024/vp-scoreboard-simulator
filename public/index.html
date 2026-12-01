@@ -45,6 +45,7 @@
       <symbol id="i-users" viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20v-2c0-2.2 3.1-4 7-4s7 1.8 7 4v2H2zm14.5-6c2.6.2 5.5 1.7 5.5 4v2h-4v-2c0-1.5-.6-2.8-1.5-4z"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></symbol>
       <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.7 16.6-4.6-4.6 4.6-4.6L7.3 6l-6 6 6 6 1.4-1.4zm6.6 0 4.6-4.6-4.6-4.6L16.7 6l6 6-6 6-1.4-1.4z"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-6.5v2H17v2H7v-2h2.5v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6H4z"/></symbol>
     </svg>
 
     <!-- ---------------------------------------------------------------- navbar -->
@@ -74,6 +75,18 @@
               <a class="nav-link" href="#" data-action="submit" title="直接向 QOJ / Codeforces 提交代码 (快捷键 U)">
                 <svg class="nav-icon"><use href="#i-send"></use></svg>
                 Submit
+              </a>
+            </li>
+            <li class="nav-item">
+              <a
+                class="nav-link"
+                href="/bigscreen"
+                target="_blank"
+                rel="noopener"
+                title="投屏大屏榜：只显示队伍与每道题的通过情况，每 3 分钟自动向下翻页"
+              >
+                <svg class="nav-icon"><use href="#i-target"></use></svg>
+                Big Screen
               </a>
             </li>
             <li class="nav-item dropdown" id="juryDropdown">
@@ -108,6 +121,12 @@
                     <span>提交记录</span>
                     <span class="badge bg-secondary" id="menuSubsCount">0</span>
                   </button>
+                </li>
+                <li>
+                  <a class="dropdown-item" href="/bigscreen" target="_blank" rel="noopener">
+                    <svg class="nav-icon"><use href="#i-target"></use></svg>
+                    <span>大屏榜（投屏）</span>
+                  </a>
                 </li>
                 <li><hr class="dropdown-divider" /></li>
                 <li>
@@ -351,6 +370,9 @@
             <button type="button" class="settings-tab" data-tab="medals">
               <svg class="nav-icon"><use href="#i-medal"></use></svg>奖牌
             </button>
+            <button type="button" class="settings-tab" data-tab="screen">
+              <svg class="nav-icon"><use href="#i-monitor"></use></svg>大屏
+            </button>
             <button type="button" class="settings-tab" data-tab="data">
               <svg class="nav-icon"><use href="#i-file"></use></svg>数据
             </button>
@@ -441,7 +463,19 @@
                   <input type="radio" name="freezeMode" value="all" id="setFreezeAll" />
                   <span><strong>严格封榜：全榜冻结</strong><small>包括本队在内，所有人的榜单都停在封榜时刻；提交记录仍会保留。</small></span>
                 </label>
+                <label class="radio-card">
+                  <input type="radio" name="freezeMode" value="off" id="setFreezeOff" />
+                  <span><strong>不封榜：全程实时</strong><small>完全按榜单进度实时展示，谁过题就立刻出现；忽略 ICPC / CCPC 的最后一小时封榜规则与榜单自带的封榜数据。</small></span>
+                </label>
               </fieldset>
+              <div class="callout" id="freezeInfoBox">
+                <svg class="nav-icon"><use href="#i-lock"></use></svg>
+                <span>导入榜单后会显示封榜时长是从哪里来的。</span>
+              </div>
+              <div class="callout">
+                <svg class="nav-icon"><use href="#i-lock"></use></svg>
+                <span>封榜期间：其他队伍的提交只显示次数、不显示结果（紫色 <strong>?</strong>），本队保持实时；大屏则把包括本队在内的所有队伍结果都藏起来，和真实赛场一致。</span>
+              </div>
               <label class="switch-row">
                 <span><strong>自动轮询提交</strong><small>按各平台设置的间隔检测新提交。</small></span>
                 <input type="checkbox" id="setAutoPoll" class="switch" />
@@ -494,6 +528,34 @@
               <div class="callout" id="medalPreviewBox">
                 <svg class="nav-icon"><use href="#i-medal"></use></svg>
                 <span>保存后按当前榜单实时计算奖牌线。</span>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="screen" hidden>
+              <h6>投屏大屏榜</h6>
+              <p class="text-muted small">
+                大屏页面（顶栏 Big Screen，或直接访问 <code>/bigscreen</code>）只显示队伍与每题通过情况，
+                按「一屏固定队数、定时整屏向下滚动」的方式循环播放，适合投到现场大屏。
+              </p>
+              <div class="form-grid two">
+                <label class="form-field">
+                  <span>每屏队伍数 <small>一屏刚好铺满，行高自动适配</small></span>
+                  <div class="input-group">
+                    <input id="setBigscreenSize" class="form-control" type="number" min="5" max="200" step="1" value="30" />
+                    <span class="input-group-text">队</span>
+                  </div>
+                </label>
+                <label class="form-field">
+                  <span>翻页间隔 <small>每隔多久向下滚动一屏</small></span>
+                  <div class="input-group">
+                    <input id="setBigscreenInterval" class="form-control" type="number" min="10" max="3600" step="10" value="180" />
+                    <span class="input-group-text">秒</span>
+                  </div>
+                </label>
+              </div>
+              <div class="callout" id="bigscreenPreviewBox">
+                <svg class="nav-icon"><use href="#i-monitor"></use></svg>
+                <span>保存后大屏页面立即按新参数排版；已打开的大屏窗口也会自动跟随。大屏页面右上角的「⚙ 设置」改的是同一份参数。</span>
               </div>
             </section>
 

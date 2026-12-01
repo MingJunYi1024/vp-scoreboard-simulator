@@ -125,17 +125,18 @@ export function computeCcpcRevealThreshold(totalTeams, rawSettings = {}) {
 
 /**
  * 解析有效封榜时长：
- * 经典 ICPC 模式沿用榜单原始 freezeMs；
- * CCPC 新榜单模式规定“比赛最后 1 小时封榜”，若原始榜单未写入封榜时长则自动回退到 1 小时（短比赛按 20%）。
+ * 真实赛场的 ICPC / CCPC 都是“最后 1 小时封榜”。
+ * 榜单数据里的 frozenDuration 为 0（或缺失）只说明这份榜单没有记录封榜信息
+ * ——通常它本身就是赛后终榜——不代表这场比赛不封榜，所以两种模式都按规则补上：
+ * 比赛长于 1 小时取最后 1 小时，短比赛按总时长 20%。
+ * 用户主动选「不封榜」时由调用方直接把封榜时长置 0，不走这里。
  */
 export function resolveEffectiveFreezeMs(contestFreezeMs, durationMs, scoreboardMode = "icpc") {
   const raw = Math.max(0, Number(contestFreezeMs) || 0);
   const total = Math.max(0, Number(durationMs) || 0);
   if (raw > 0) return Math.min(raw, total);
-  if (normalizeScoreboardMode(scoreboardMode) === "ccpc" && total > 0) {
-    return total > 3_600_000 ? 3_600_000 : Math.floor(total * 0.2);
-  }
-  return 0;
+  if (total <= 0) return 0;
+  return total > 3_600_000 ? 3_600_000 : Math.max(0, Math.floor(total * 0.2));
 }
 
 function emptyCell() {
@@ -516,11 +517,52 @@ function applyCcpcDisplayOrder(rows, problems, { scoreboardMode, blindActive, cc
 }
 
 /**
+ * 本队（VP 队）抢一血：
+ * 榜单里的「FB」标记来自线下真实赛况，本队提交在导入时并不带这个标记。
+ * 只要本队在模拟时间线上**严格早于**所有线下队伍通过某题，这道题的一血就归本队，
+ * 原来那支线下队伍的一血标记同步撤掉（也就是把它的一血抢走）。
+ * 时间相同或本队更慢时保留线下结果，避免同秒抢分时来回闪烁。
+ *
+ * 注意：封榜期间线下队伍被封住的提交本来就不可见，这里的判断基于当前可见的榜单，
+ * 揭榜后调用方重新计算，一切以揭榜后的真实先后为准。
+ *
+ * @param {Array} rows buildScoreboard 内部的行（就地修改 cell.fb）
+ * @param {number} problemCount 题目数量
+ * @returns {number[]} 本队拿到一血的题目下标
+ */
+export function applyOwnFirstBlood(rows, problemCount = 0) {
+  const total = Math.max(0, Math.floor(Number(problemCount) || 0));
+  const ownFirstBlood = [];
+  for (let p = 0; p < total; p += 1) {
+    let ownCell = null;
+    let firstOtherMs = Infinity;
+    for (const row of rows) {
+      const cell = row?.cells?.[p];
+      if (!cell || !cell.s || !Number.isFinite(cell.acTimeMs)) continue;
+      if (row.isOwn) {
+        if (!ownCell || cell.acTimeMs < ownCell.acTimeMs) ownCell = cell;
+      } else if (cell.acTimeMs < firstOtherMs) {
+        firstOtherMs = cell.acTimeMs;
+      }
+    }
+    if (!ownCell || ownCell.acTimeMs >= firstOtherMs) continue;
+    ownFirstBlood.push(p);
+    ownCell.fb = true;
+    for (const row of rows) {
+      if (row.isOwn) continue;
+      const cell = row?.cells?.[p];
+      if (cell?.fb) cell.fb = false;
+    }
+  }
+  return ownFirstBlood;
+}
+
+/**
  * @param {object} ranklist parseRanklist 的结果
  * @param {Array} submissions 本队提交
  * @param {object} options
  * @param {number} options.elapsedMs 当前 VP 时间
- * @param {'others'|'all'} [options.freezeMode]
+ * @param {'others'|'all'|'off'} [options.freezeMode] off = 不封榜，全程实时
  * @param {'icpc'|'ccpc'} [options.scoreboardMode]
  * @param {object} [options.ccpc]
  * @param {object} [options.ownTeam] {name, organization, members}
@@ -530,22 +572,23 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   const problemCount = ranklist.problems.length;
   const durationMs = ranklist.contest.durationMs;
   const scoreboardMode = normalizeScoreboardMode(options.scoreboardMode);
-  const freezeMs = resolveEffectiveFreezeMs(
-    ranklist.contest.freezeMs || 0,
-    durationMs,
-    scoreboardMode,
-  );
+  const freezeMode =
+    options.freezeMode === "all" ? "all" : options.freezeMode === "off" ? "off" : "others";
+  // 关掉封榜时整体按实时算：既不看榜单数据里的封榜时长，也不套 CCPC 默认的最后一小时。
+  const freezeMs = freezeMode === "off"
+    ? 0
+    : resolveEffectiveFreezeMs(ranklist.contest.freezeMs || 0, durationMs, scoreboardMode);
   const elapsedMs = clamp(Number(options.elapsedMs) || 0, 0, durationMs);
   const freezeStartMs = Math.max(0, durationMs - freezeMs);
   const freezeActive = freezeMs > 0 && elapsedMs >= freezeStartMs && elapsedMs < durationMs;
   const historicalTime = freezeActive ? freezeStartMs : elapsedMs;
-  const freezeMode = options.freezeMode === "all" ? "all" : "others";
   const ownFrozen = freezeActive && freezeMode === "all";
   const ownTime = ownFrozen ? freezeStartMs : elapsedMs;
-  const historicalFreezeWindow =
-    scoreboardMode === "ccpc" && freezeActive ? { freezeStartMs, elapsedMs } : null;
-  const ownFreezeWindow =
-    scoreboardMode === "ccpc" && ownFrozen ? { freezeStartMs, elapsedMs } : null;
+  // 封榜期间所有队伍都有“提交次数可见、结果不可见”的窗口：
+  // 线下队伍一律冻结（主榜只看得到本队实时结果），
+  // 只有「严格封榜」时本队自己也一起冻结（大屏就是这个模式）。
+  const historicalFreezeWindow = freezeActive ? { freezeStartMs, elapsedMs } : null;
+  const ownFreezeWindow = ownFrozen ? { freezeStartMs, elapsedMs } : null;
 
   const historicalRows = ranklist.teams.map((team) =>
     rowFromScore(
@@ -576,12 +619,16 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   rows.forEach((row, index) => {
     row.rank = index + 1;
   });
+  const ownFirstBlood = applyOwnFirstBlood(rows, problemCount);
   const medals = applyMedalCategories(rows, options.medals);
 
   // CCPC 新榜单模式：“比赛最后 1 小时封榜，封榜后榜单显示与原 XCPC 模式相同”。
-  // 因此仅在封榜前（elapsedMs < freezeStartMs）启用盲题号与各队动态题目顺序。
+  // 因此仅在封榜前（elapsedMs < freezeStartMs）启用盲题号与各队动态题目顺序；
+  // 用户主动关掉封榜时，题号也照常公开。
   const blindActive =
-    scoreboardMode === "ccpc" && (freezeMs > 0 ? elapsedMs < freezeStartMs : elapsedMs < durationMs);
+    scoreboardMode === "ccpc" &&
+    freezeMode !== "off" &&
+    (freezeMs > 0 ? elapsedMs < freezeStartMs : elapsedMs < durationMs);
   const ccpc = applyCcpcDisplayOrder(rows, ranklist.problems, {
     scoreboardMode,
     blindActive,
@@ -593,16 +640,21 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   if (ownFrozen) {
     const liveScore = scoreOwn(submissions, elapsedMs, problemCount);
     const liveRow = rowFromScore(ownBase, liveScore, problemCount);
+    // 内部实时视图也要判断抢一血，但不能改到公开榜单的行内数据，
+    // 所以这里把线下队伍的 cell 复制一份再算。
     const projected = historicalRows
-      .map((row) => ({ ...row, isOwn: false }))
-      .concat({ ...liveRow, isOwn: true })
+      .map((row) => ({ ...row, isOwn: false, cells: row.cells.map((cell) => ({ ...cell })) }))
+      .concat({ ...liveRow, isOwn: true, cells: liveRow.cells.map((cell) => ({ ...cell })) })
       .sort(compareRows);
+    applyOwnFirstBlood(projected, problemCount);
     const liveIndex = projected.findIndex((row) => row.isOwn);
     liveRow.rank = liveIndex + 1;
     // 内部实时视图也需要奖牌档位，但不要覆盖公开榜单的分数线。
     applyMedalCategories(projected, options.medals);
     liveRow.medal = projected[liveIndex]?.medal || null;
     liveRow.medalIndex = projected[liveIndex]?.medalIndex || null;
+    // 一血标记也是在副本上算的，这里回填给侧边栏用的实时行。
+    if (projected[liveIndex]) liveRow.cells = projected[liveIndex].cells;
     ownLive = liveRow;
   }
 

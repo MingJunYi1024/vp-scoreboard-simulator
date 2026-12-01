@@ -67,7 +67,7 @@ if (LOG_FILE) {
 }
 
 const PORT = Number(argValue("--port")) || Number(process.env.PORT) || 5289;
-const HOST = argValue("--host") || process.env.HOST || "127.0.0.1";
+const HOST = argValue("--host") || process.env.HOST || "0.0.0.0";
 const APP_VERSION = "1.0.0";
 const MAX_BODY = 60 * 1024 * 1024;
 
@@ -85,6 +85,13 @@ const MIME = {
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
+
+// 投屏大屏榜的友好地址（同一个页面，方便直接输入或做成桌面快捷方式）。
+const PAGE_ALIASES = new Map([
+  ["/bigscreen", "/bigscreen.html"],
+  ["/big-screen", "/bigscreen.html"],
+  ["/screen", "/bigscreen.html"],
+]);
 
 const store = new Store(ROOT).init();
 const sseClients = new Set();
@@ -601,6 +608,9 @@ function safeStaticPath(urlPath) {
 
 function serveStatic(req, res, urlPath) {
   let rel = urlPath === "/" ? "/index.html" : urlPath;
+  // 允许 /bigscreen、/bigscreen/ 这类不带扩展名的友好地址。
+  const alias = PAGE_ALIASES.get(rel.replace(/\/+$/, ""));
+  if (alias) rel = alias;
   const full = safeStaticPath(rel);
   if (!full) {
     sendError(res, 400, "非法路径。");
@@ -1148,7 +1158,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
 const server = http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
-    const parsed = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    const parsed = new URL(req.url || "/", `http://${req.headers.host || "0.0.0.0"}`);
     const pathname = parsed.pathname;
     if (pathname.startsWith("/api/")) {
       const handled = await handleApi(req, res, pathname, parsed);

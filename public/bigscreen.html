@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#05070c" />
+    <title>大屏榜 - VP Scoreboard</title>
+    <link rel="stylesheet" href="/bigscreen.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2305070c'/%3E%3Crect x='10' y='12' width='44' height='7' rx='2' fill='%232c9c5c'/%3E%3Crect x='10' y='24' width='32' height='7' rx='2' fill='%232c9c5c'/%3E%3Crect x='10' y='36' width='44' height='7' rx='2' fill='%23f5b73d'/%3E%3Crect x='10' y='48' width='20' height='7' rx='2' fill='%237a2a28'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div class="bs-app">
+      <header class="bs-header">
+        <div class="bs-brand">
+          <div class="bs-titles">
+            <div class="bs-title" id="bsTitle">等待导入榜单…</div>
+            <div class="bs-sub" id="bsSub">请先在主页面导入比赛榜单并开始 VP</div>
+          </div>
+        </div>
+
+        <div class="bs-clock">
+          <div class="bs-clock-main" id="bsClock">0:00:00</div>
+          <div class="bs-clock-sub" id="bsClockSub">/ 5:00:00 · 等待开始</div>
+        </div>
+
+        <div class="bs-pager">
+          <div class="bs-page-range" id="bsPageRange">排名 1 – 30</div>
+          <div class="bs-page-meta" id="bsPageMeta">第 <b>1 / 1</b> 页 · <b>3:00</b> 后翻页</div>
+          <div class="bs-badges">
+            <span class="bs-badge" id="bsModeBadge">ICPC</span>
+            <span class="bs-badge" id="bsFreezeBadge" hidden>封榜中</span>
+            <span class="bs-badge" id="bsConn">连接中</span>
+            <button
+              type="button"
+              class="bs-config-toggle"
+              id="bsConfigToggle"
+              title="调整每屏队伍数 / 翻页间隔（快捷键 S）"
+              aria-label="大屏参数设置"
+              aria-expanded="false"
+              aria-controls="bsConfig"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.4-2.1a1 1 0 0 0 .2-1.1l-1.1-1.9a1 1 0 0 0-1.1-.45l-1.5.35a7.4 7.4 0 0 0-1.1-.64l-.3-1.5a1 1 0 0 0-1-.8h-2.2a1 1 0 0 0-1 .8l-.3 1.5c-.4.17-.77.39-1.1.64l-1.5-.35a1 1 0 0 0-1.1.45L5.4 12.3a1 1 0 0 0 .2 1.1l1.15 1.05c-.03.26-.05.5-.05.75s.02.5.05.75L5.6 17.4a1 1 0 0 0-.2 1.1l1.1 1.9a1 1 0 0 0 1.1.45l1.5-.35c.34.25.7.47 1.1.64l.3 1.5a1 1 0 0 0 1 .8h2.2a1 1 0 0 0 1-.8l.3-1.5c.4-.17.77-.39 1.1-.64l1.5.35a1 1 0 0 0 1.1-.45l1.1-1.9a1 1 0 0 0-.2-1.1l-1.15-1.05c.03-.26.05-.5.05-.75s-.02-.5-.05-.75l1.15-1.05Z"
+                />
+              </svg>
+              <span>设置</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="bs-config" id="bsConfig" hidden>
+        <div class="bs-config-head">
+          <h4>大屏参数</h4>
+          <button type="button" class="bs-config-close" id="bsCfgClose" aria-label="关闭">×</button>
+        </div>
+        <label class="bs-config-row">
+          <span>每屏队伍数<small>一屏正好铺满，行高自动适配</small></span>
+          <span class="bs-config-input">
+            <input id="bsCfgSize" type="number" min="5" max="200" step="1" inputmode="numeric" />
+            <em>队</em>
+          </span>
+        </label>
+        <label class="bs-config-row">
+          <span>翻页间隔<small>每隔多久向下滚动一屏</small></span>
+          <span class="bs-config-input">
+            <input id="bsCfgInterval" type="number" min="10" max="3600" step="10" inputmode="numeric" />
+            <em>秒</em>
+          </span>
+        </label>
+        <p class="bs-config-note" id="bsCfgNote" hidden>
+          地址栏里带有 size / interval 参数，应用后会一并改写链接。
+        </p>
+        <p class="bs-config-status" id="bsCfgStatus" data-tone=""></p>
+        <div class="bs-config-actions">
+          <button type="button" class="bs-config-apply" id="bsCfgApply">应用</button>
+          <button type="button" class="bs-config-cancel" id="bsCfgClose2">取消</button>
+        </div>
+      </div>
+
+      <div class="bs-progress"><i id="bsProgress"></i></div>
+
+      <section class="bs-board">
+        <div class="bs-head" id="bsHead"></div>
+        <div class="bs-viewport" id="bsViewport">
+          <div class="bs-track" id="bsTrack"></div>
+          <div class="bs-hint" id="bsHint">
+            F 全屏 · ← → 手动翻页 · A 自动翻页 · S 设置 · 每 3 分钟自动向下滚动
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="bs-empty" id="bsEmpty" hidden>
+      <b>尚未导入榜单</b>
+      <span>回到主页面导入 .srk.json 榜单并开始 VP，本页会自动同步</span>
+    </div>
+
+    <script type="module" src="/bigscreen.js"></script>
+  </body>
+</html>

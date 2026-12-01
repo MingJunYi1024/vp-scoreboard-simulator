@@ -325,9 +325,11 @@ test("CCPC 不管是否封榜，AC 后的重复提交均被忽略，不增加提
 
 test("CCPC 最后 1 小时封榜及终榜：恢复原 XCPC 固定列顺序并公开全部题号", () => {
   const min = 60_000;
-  // 即使原榜单 freezeMs 为 0，CCPC 模式也默认启用最后 1 小时封榜
+  // ICPC / CCPC 都是真实赛场的「最后 1 小时封榜」；榜单没写封榜信息也按规则补上
   assert.equal(resolveEffectiveFreezeMs(0, 5 * 3600_000, "ccpc"), 3600_000);
-  assert.equal(resolveEffectiveFreezeMs(0, 5 * 3600_000, "icpc"), 0);
+  assert.equal(resolveEffectiveFreezeMs(0, 5 * 3600_000, "icpc"), 3600_000);
+  assert.equal(resolveEffectiveFreezeMs(0, 30 * 60_000, "icpc"), 6 * 60_000, "短比赛按 20% 兜底");
+  assert.equal(resolveEffectiveFreezeMs(1200_000, 5 * 3600_000, "icpc"), 1200_000, "榜单自带封榜时长优先");
 
   const rl = makeSyntheticRanklist({
     problemAliases: ["A", "B", "C", "D"],

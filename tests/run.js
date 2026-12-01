@@ -6,4 +6,5 @@ import "./cf-detect.test.js";
 import "./cf-html.test.js";
 import "./store.test.js";
 import "./ccpc.test.js";
+import "./bigscreen.test.js";
 import "./submit.test.js";
