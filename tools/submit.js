@@ -53,6 +53,7 @@ export function parseSubmitCliArgs(argv = []) {
     yes: false,
     noWatch: false,
     autoStart: true,
+    team: "",
     help: false,
     server: process.env.VP_SERVER || "http://127.0.0.1:5289",
   };
@@ -87,6 +88,11 @@ export function parseSubmitCliArgs(argv = []) {
     } else if (arg.startsWith("--source=") || arg.startsWith("--platform=")) {
       const val = arg.slice(arg.indexOf("=") + 1).trim().toLowerCase();
       out.source = val === "codeforces" ? "cf" : val;
+    } else if (arg === "-t" || arg === "--team") {
+      if (i + 1 >= argv.length) throw new Error("参数 -t 需要提供队伍 ID 或队名。");
+      out.team = String(argv[++i]).trim();
+    } else if (arg.startsWith("--team=")) {
+      out.team = arg.slice("--team=".length).trim();
     } else if (arg === "--server") {
       if (i + 1 >= argv.length) throw new Error("参数 --server 需要提供服务地址。");
       out.server = String(argv[++i]).trim().replace(/\/+$/, "");
@@ -119,11 +125,13 @@ ${color(ANSI.cyan, "示例:")}
   submit -p B sol.cpp              将 sol.cpp 提交到 B 题
   submit -p C -l py main.py        将 main.py 以 PyPy3 提交到 C 题
   submit -s cf -y D.cpp            免确认直接提交 D.cpp 到 Codeforces
+  submit -t A队 -y A.cpp           多队伍比赛：记到「A队」名下提交
 
 ${color(ANSI.cyan, "选项:")}
   -p, --problem <ID>      指定题号（如 A, B, M；默认从文件名推断）
   -l, --lang <LANG>       指定语言预设或平台编译器（如 cpp, c++23, py, python3, java, rs）
-  -s, --source <qoj|cf>   指定目标平台（默认自动选择已配置平台）
+  -s, --source <qoj|cf>   指定目标平台（默认自动选择已配置平台；多队伍时由管理员锁定）
+  -t, --team <ID|队名>    多队伍比赛必填：把这次提交记到哪支队伍
   -y, --yes               跳过交互确认直接提交
       --no-watch          提交后立即退出，不在终端等待评测结果
       --no-auto-start     若 VP 尚未开始计时，不自动启动计时
@@ -295,6 +303,25 @@ async function watchSubmission(serverBase, submissionId) {
   );
 }
 
+async function resolveTeam(serverBase, wanted) {
+  const state = await apiRequest(serverBase, "GET", "/api/state");
+  const teams = Array.isArray(state.participants) ? state.participants : [];
+  if (!teams.length) return null;
+  const key = String(wanted || "").trim().toLowerCase();
+  const byId = teams.find((t) => t.id === wanted);
+  const byName = teams.filter((t) => String(t.name || "").toLowerCase() === key);
+  if (byId) return byId;
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) {
+    throw new Error(`有多支队伍都叫「${wanted}」，请改用队伍 ID：${byName.map((t) => t.id).join(", ")}`);
+  }
+  throw new Error(
+    `找不到队伍「${wanted}」。当前队伍：\n${teams
+      .map((t) => `  ${t.id}  ${t.name}`)
+      .join("\n")}\n用 -t <队伍ID 或 队名> 指定。`,
+  );
+}
+
 async function main() {
   const args = parseSubmitCliArgs(process.argv.slice(2));
   if (args.help || !args.file) {
@@ -338,21 +365,41 @@ async function main() {
   }
 
   const language = args.language || inferLanguageFromFilename(fileName) || "cpp";
-  const source = args.source || info.readiness?.recommendedSource || "qoj";
+  let source = args.source || info.readiness?.recommendedSource || "qoj";
+  let team = null;
+  if (info.multiTeam) {
+    if (!args.team) {
+      const teams = (await apiRequest(args.server, "GET", "/api/state")).participants || [];
+      throw new Error(
+        `本场是多队伍比赛，请用 -t 指定记到哪支队伍：\n${teams
+          .map((t) => `  ${t.id}  ${t.name}`)
+          .join("\n")}\n用法：submit -t <队伍ID 或 队名> ${fileName}`,
+      );
+    }
+    team = await resolveTeam(args.server, args.team);
+    source = info.platform || "qoj";
+    if (args.source && args.source !== source) {
+      console.log(
+        color(ANSI.yellow, `提示：本场提交平台已被管理员锁定为 ${source.toUpperCase()}，忽略 -s ${args.source}。`),
+      );
+    }
+  }
   const platInfo = info.readiness?.[source];
-  if (platInfo && !platInfo.ready) {
+  if (!info.multiTeam && platInfo && !platInfo.ready) {
     throw new Error(
       `${source.toUpperCase()} 平台尚未配置完成：${platInfo.reason}。\n请在浏览器打开 ${args.server} →「在线交题」或「提交检测」配置比赛链接与登录 Cookie。`,
     );
   }
 
   const modeLabel = info.scoreboardMode === "ccpc" ? "CCPC 新榜模式" : "ICPC 经典模式";
+  const teamAccount = source === "cf" ? team?.cf?.handles : team?.qoj?.username;
+  const teamLabel = team ? ` · 队伍 ${team.name}${teamAccount ? ` / ${teamAccount}` : ""}` : "";
   const platTitle =
     source === "cf"
-      ? `Codeforces (${platInfo?.contestUrl || "已配置"}${platInfo?.handles ? ` · ${platInfo.handles}` : ""})`
+      ? `Codeforces (${platInfo?.contestUrl || "已配置"}${platInfo?.handles ? ` · ${platInfo.handles}` : ""})${teamLabel}`
       : `QOJ (${platInfo?.contestId ? `contest ${platInfo.contestId}` : platInfo?.contestUrl || "题目链接"}${
           platInfo?.username ? ` · ${platInfo.username}` : ""
-        })`;
+        })${teamLabel}`;
   const clockHint =
     info.phase === "ready"
       ? args.autoStart
@@ -387,6 +434,7 @@ async function main() {
     code,
     fileName,
     autoStart: args.autoStart,
+    ...(team ? { participantId: team.id } : {}),
   });
 
   const sub = res.submission;

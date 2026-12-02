@@ -14,6 +14,73 @@ import {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+/* -------------------------------------------------------------------------- */
+/* 身份：服务器端（admin）与选手端（player）                                   */
+/* -------------------------------------------------------------------------- */
+
+const IDENTITY = {
+  token: "vp-player-token",
+  adminKey: "vp-admin-key",
+  role: "vp-role",
+};
+
+function readStored(key) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function readSessionRole() {
+  try {
+    return sessionStorage.getItem(IDENTITY.role) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeSessionRole(role) {
+  try {
+    sessionStorage.setItem(IDENTITY.role, role);
+  } catch {
+    // ignore
+  }
+}
+
+function authHeaders() {
+  const headers = {};
+  const token = readStored(IDENTITY.token);
+  const adminKey = readStored(IDENTITY.adminKey);
+  if (token) headers["X-VP-Token"] = token;
+  if (adminKey) headers["X-VP-Admin"] = adminKey;
+  return headers;
+}
+
+function clearPlayerToken() {
+  writeStored(IDENTITY.token, "");
+}
+
+function myParticipant() {
+  const id = S.myParticipantId || S.viewer?.participantId;
+  if (!id) return null;
+  return S.participants.find((p) => p.id === id) || null;
+}
+
+function participantName(id) {
+  if (!id) return "";
+  return S.participants.find((p) => p.id === id)?.name || "";
+}
+
 const pad2 = (n) => String(n).padStart(2, "0");
 
 function clamp(value, min, max) {
@@ -50,6 +117,68 @@ const refs = {
   welcomeImportBtn: $("#welcomeImportBtn"),
   welcomeSampleBtn: $("#welcomeSampleBtn"),
   hiddenRanklistFile: $("#hiddenRanklistFile"),
+
+  roleGate: $("#roleGate"),
+  joinGate: $("#joinGate"),
+  joinForm: $("#joinForm"),
+  joinCode: $("#joinCode"),
+  joinTeamName: $("#joinTeamName"),
+  joinOrg: $("#joinOrg"),
+  joinMembers: $("#joinMembers"),
+  joinQojUsername: $("#joinQojUsername"),
+  joinQojUserId: $("#joinQojUserId"),
+  joinQojCookie: $("#joinQojCookie"),
+  joinCfFields: $("#joinCfFields"),
+  joinCfCookieField: $("#joinCfCookieField"),
+  joinCfCookie: $("#joinCfCookie"),
+  joinCfHandles: $("#joinCfHandles"),
+  joinSyncQoj: $("#joinSyncQoj"),
+  joinHint: $("#joinHint"),
+  joinSubmitBtn: $("#joinSubmitBtn"),
+  joinBack: $("#joinBack"),
+  roleAdminKeyToggle: $("#roleAdminKeyToggle"),
+  roleAdminKeyBox: $("#roleAdminKeyBox"),
+  roleAdminKey: $("#roleAdminKey"),
+  roleAdminKeySubmit: $("#roleAdminKeySubmit"),
+
+  roomPill: $("#roomPill"),
+  roomDialog: $("#roomDialog"),
+  roomCodeValue: $("#roomCodeValue"),
+  roomAdminKeyValue: $("#roomAdminKeyValue"),
+  roomServerHint: $("#roomServerHint"),
+  roomPlatformQoj: $("#roomPlatformQoj"),
+  roomPlatformCf: $("#roomPlatformCf"),
+  roomHint: $("#roomHint"),
+  roomTeamCount: $("#roomTeamCount"),
+  roomTeamList: $("#roomTeamList"),
+  roomTeamEmpty: $("#roomTeamEmpty"),
+  btnCopyRoomCode: $("#btnCopyRoomCode"),
+  btnCopyAdminKey: $("#btnCopyAdminKey"),
+  btnRoomRegenCode: $("#btnRoomRegenCode"),
+  btnRoomRegenKey: $("#btnRoomRegenKey"),
+  btnRoomSyncAll: $("#btnRoomSyncAll"),
+
+  playerDialog: $("#playerDialog"),
+  playerForm: $("#playerForm"),
+  playerSyncState: $("#playerSyncState"),
+  playerTeamName: $("#playerTeamName"),
+  playerOrg: $("#playerOrg"),
+  playerMembers: $("#playerMembers"),
+  playerQojUsername: $("#playerQojUsername"),
+  playerQojUserId: $("#playerQojUserId"),
+  playerQojCookie: $("#playerQojCookie"),
+  playerSyncEnabled: $("#playerSyncEnabled"),
+  playerCfFields: $("#playerCfFields"),
+  playerCfHandles: $("#playerCfHandles"),
+  playerCfCookieField: $("#playerCfCookieField"),
+  playerCfCookie: $("#playerCfCookie"),
+  playerHint: $("#playerHint"),
+  btnPlayerSave: $("#btnPlayerSave"),
+  btnPlayerSync: $("#btnPlayerSync"),
+  btnPlayerLeave: $("#btnPlayerLeave"),
+
+  manualTargetWrap: $("#manualTargetWrap"),
+  manualTarget: $("#manualTarget"),
 
   navToggle: $("#navToggle"),
   menuDefault: $("#menuDefault"),
@@ -141,6 +270,7 @@ const refs = {
   submitClockPill: $("#submitClockPill"),
   submitPlatQoj: $("#submitPlatQoj"),
   submitPlatCf: $("#submitPlatCf"),
+  submitPlatformNote: $("#submitPlatformNote"),
   submitQojState: $("#submitQojState"),
   submitCfState: $("#submitCfState"),
   btnSubmitOpenDetect: $("#btnSubmitOpenDetect"),
@@ -224,6 +354,8 @@ const S = {
   lastFreeze: null,
   manualProblem: null,
   manualVerdict: "AC",
+  manualTargetId: null,
+  joinPlatform: null,
   submitSource: "qoj",
   submitProblem: null,
   submitFileName: "",
@@ -235,6 +367,14 @@ const S = {
   lastBoardSecond: -1,
   lastClockSecond: -1,
   lastUpdateMinute: -1,
+  viewer: { role: "guest", participantId: null, local: false },
+  room: null,
+  adminKey: "",
+  participants: [],
+  multiTeam: false,
+  myParticipantId: null,
+  booted: false,
+  heartbeatTimer: null,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -372,6 +512,7 @@ async function api(path, options = {}) {
     headers: {
       Accept: "application/json",
       ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...authHeaders(),
       ...(options.headers || {}),
     },
     cache: "no-store",
@@ -632,6 +773,24 @@ function applyState(data, { full = false, notify = false } = {}) {
   S.ignoredCount = Number(data.ignoredCount) || 0;
   S.submissions = Array.isArray(data.submissions) ? data.submissions : [];
 
+  if (data.viewer) S.viewer = data.viewer;
+  if (Object.prototype.hasOwnProperty.call(data, "room")) S.room = data.room;
+  if (data.adminKey) S.adminKey = data.adminKey;
+  S.participants = Array.isArray(data.participants) ? data.participants : S.participants;
+  if (data.multiTeam != null) S.multiTeam = Boolean(data.multiTeam);
+  if (S.viewer.role === "player" && S.viewer.participantId) {
+    S.myParticipantId = S.viewer.participantId;
+  }
+  if (
+    data.viewer &&
+    data.viewer.role === "guest" &&
+    readStored(IDENTITY.token) &&
+    readSessionRole() === "player"
+  ) {
+    clearPlayerToken();
+  }
+  applyRoleUI();
+
   if (S.session) {
     resetClockFromSession({ ...S.session, serverNow: data.serverNow });
     S.lastPhase = localPhase();
@@ -689,6 +848,7 @@ async function loadState({ silent = false } = {}) {
     const data = await api("/api/state");
     applyState(data, { full: true });
     if (!silent) setConnection(true);
+    if (!S.booted) maybeBootAfterLoad();
     return true;
   } catch (error) {
     if (!S.initialLoaded) {
@@ -748,6 +908,242 @@ function hideWelcome() {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 身份入口：管理员 / 选手                                                     */
+/* -------------------------------------------------------------------------- */
+
+function applyRoleUI() {
+  const role = S.viewer?.role || "guest";
+  document.body.dataset.viewerRole = role;
+  $$("[data-admin-only]").forEach((el) => {
+    el.hidden = role !== "admin";
+  });
+  $$("[data-player-only]").forEach((el) => {
+    el.hidden = role !== "player";
+  });
+  if (!refs.roomPill) return;
+  if (role === "admin" && S.room?.code) {
+    refs.roomPill.hidden = false;
+    refs.roomPill.dataset.action = "room";
+    refs.roomPill.style.cursor = "pointer";
+    refs.roomPill.title = "点击打开比赛管理";
+    refs.roomPill.innerHTML = `房间 <strong>${escapeHtml(S.room.code)}</strong> · ${
+      S.room.platform === "cf" ? "CF" : "QOJ"
+    }`;
+  } else if (role === "player") {
+    const me = myParticipant();
+    refs.roomPill.hidden = false;
+    refs.roomPill.dataset.action = "player";
+    refs.roomPill.style.cursor = "pointer";
+    refs.roomPill.title = "点击修改我的队伍";
+    refs.roomPill.innerHTML = `队伍 <strong>${escapeHtml(me?.name || "未命名")}</strong> · ${
+      (S.room?.platform || "qoj") === "cf" ? "CF" : "QOJ"
+    }`;
+  } else {
+    refs.roomPill.hidden = true;
+    refs.roomPill.textContent = "";
+    delete refs.roomPill.dataset.action;
+  }
+}
+
+function showRoleGate() {
+  if (!refs.roleGate) return;
+  refs.roleGate.hidden = false;
+  refs.joinGate.hidden = true;
+  refs.welcome.hidden = true;
+  hideLoading();
+}
+
+function hideRoleGates() {
+  if (refs.roleGate) refs.roleGate.hidden = true;
+  if (refs.joinGate) refs.joinGate.hidden = true;
+}
+
+function updateJoinPlatformFields() {
+  const platform = S.joinPlatform || S.room?.platform || "qoj";
+  if (refs.joinCfFields) refs.joinCfFields.hidden = platform !== "cf";
+  if (refs.joinCfCookieField) refs.joinCfCookieField.hidden = platform !== "cf";
+}
+
+function showJoinGate(message = "") {
+  if (!refs.joinGate) return;
+  refs.roleGate.hidden = true;
+  refs.joinGate.hidden = false;
+  refs.welcome.hidden = true;
+  hideLoading();
+  if (refs.joinHint) refs.joinHint.textContent = message;
+  if (refs.joinCode && !refs.joinCode.value && S.room?.code) {
+    refs.joinCode.value = S.room.code;
+  }
+  updateJoinPlatformFields();
+}
+
+function resumeBoot() {
+  hideRoleGates();
+  if (!S.booted) {
+    S.booted = true;
+    hideLoading();
+    connectSSE();
+    if (rafId) cancelAnimationFrame(rafId);
+    frame();
+    startHeartbeat();
+  } else {
+    loadState({ silent: true });
+  }
+  if (!S.ranklist) showWelcome();
+}
+
+async function lookupJoinRoom(code) {
+  const value = String(code || "").trim().toUpperCase();
+  if (!value) return null;
+  try {
+    const info = await api(`/api/room/lookup?code=${encodeURIComponent(value)}`);
+    S.joinPlatform = info.room?.platform || "qoj";
+    updateJoinPlatformFields();
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+async function chooseRole(role) {
+  if (role === "admin") {
+    writeSessionRole("admin");
+    if (S.viewer.role === "admin") {
+      hideRoleGates();
+      resumeBoot();
+      return;
+    }
+    // 远程管理员：清掉选手令牌（令牌优先级高于管理密钥），再输入管理密钥。
+    clearPlayerToken();
+    if (refs.roleAdminKeyBox) refs.roleAdminKeyBox.hidden = false;
+    refs.roleAdminKey?.focus();
+    if (refs.roleAdminKeyToggle) {
+      refs.roleAdminKeyToggle.textContent = S.viewer.local
+        ? "本机访问无需密钥，点击“进入”即可"
+        : "请输入服务器端显示的管理密钥";
+    }
+    return;
+  }
+  writeSessionRole("player");
+  if (S.viewer.role === "player") {
+    hideRoleGates();
+    resumeBoot();
+    return;
+  }
+  clearPlayerToken();
+  S.joinPlatform = S.room?.platform || "qoj";
+  showJoinGate("请输入管理员提供的房间码与队伍信息。");
+}
+
+async function submitAdminKey() {
+  const key = refs.roleAdminKey?.value.trim() || "";
+  if (!key && !S.viewer.local) {
+    toast("请填写管理密钥。", "warn");
+    return;
+  }
+  if (key) writeStored(IDENTITY.adminKey, key);
+  const ok = await loadState({ silent: true });
+  if (!ok) return;
+  if (S.viewer.role === "admin") {
+    writeSessionRole("admin");
+    hideRoleGates();
+    toast("已进入服务器端。", "ok", "管理员");
+    resumeBoot();
+  } else {
+    writeStored(IDENTITY.adminKey, "");
+    toast("管理密钥不正确，或服务器不在本机。", "error", "无法进入");
+  }
+}
+
+async function joinRoom(event) {
+  event?.preventDefault();
+  if (!refs.joinForm) return;
+  const code = refs.joinCode.value.trim().toUpperCase();
+  if (!code) {
+    refs.joinHint.textContent = "请填写房间码。";
+    return;
+  }
+  if (!refs.joinTeamName.value.trim()) {
+    refs.joinHint.textContent = "请填写队名。";
+    refs.joinTeamName.focus();
+    return;
+  }
+  refs.joinSubmitBtn.disabled = true;
+  refs.joinHint.textContent = "正在加入…";
+  try {
+    const platform = S.joinPlatform || "qoj";
+    const res = await postJson("/api/room/join", {
+      code,
+      name: refs.joinTeamName.value.trim(),
+      organization: refs.joinOrg.value.trim(),
+      members: refs.joinMembers.value,
+      qojUsername: refs.joinQojUsername.value.trim(),
+      qojUserId: refs.joinQojUserId.value.trim(),
+      qojCookie: refs.joinQojCookie.value.trim(),
+      syncQoj: refs.joinSyncQoj.checked,
+      cfHandles: platform === "cf" ? refs.joinCfHandles.value.trim() : "",
+      cfCookie: platform === "cf" ? refs.joinCfCookie.value.trim() : "",
+    });
+    if (!res.token) throw new Error("服务器没有返回登录令牌。");
+    writeStored(IDENTITY.token, res.token);
+    writeSessionRole("player");
+    S.myParticipantId = res.participant?.id || null;
+    refs.joinQojCookie.value = "";
+    if (refs.joinCfCookie) refs.joinCfCookie.value = "";
+    await loadState({ silent: true });
+    hideRoleGates();
+    resumeBoot();
+    toast(`已加入：${res.participant?.name || refs.joinTeamName.value.trim()}`, "ok", "选手登录成功");
+  } catch (error) {
+    refs.joinHint.textContent = error.message;
+  } finally {
+    refs.joinSubmitBtn.disabled = false;
+  }
+}
+
+function resolveEntry() {
+  const stored = readSessionRole();
+  const role = S.viewer?.role || "guest";
+  if (role === "player") {
+    S.myParticipantId = S.viewer.participantId;
+    hideRoleGates();
+    return true;
+  }
+  if (role === "admin" && stored === "admin") {
+    hideRoleGates();
+    return true;
+  }
+  if (stored === "player") {
+    clearPlayerToken();
+    showJoinGate("登录状态已失效，请重新加入比赛。");
+    return false;
+  }
+  if (stored === "admin") {
+    showRoleGate();
+    toast("管理密钥无效或已更换，请重新输入。", "error", "无法进入服务器端");
+    return false;
+  }
+  showRoleGate();
+  return false;
+}
+
+function maybeBootAfterLoad() {
+  if (S.booted) return;
+  if (!resolveEntry()) return;
+  resumeBoot();
+}
+
+function startHeartbeat() {
+  if (S.heartbeatTimer) return;
+  const beat = () => {
+    if (document.hidden || S.viewer?.role !== "player") return;
+    api("/api/room/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+  };
+  beat();
+  S.heartbeatTimer = setInterval(beat, 30_000);
+}
+
+/* -------------------------------------------------------------------------- */
 /* 顶部信息与时钟 UI                                                           */
 /* -------------------------------------------------------------------------- */
 
@@ -763,9 +1159,10 @@ function updateHeaderInfo() {
 function updateModeAndMeta(board) {
   if (!S.ranklist) return;
   const isCcpc = (board?.scoreboardMode || S.settings?.scoreboardMode) === "ccpc";
-  const baseMeta = `${S.ranklist.teams.length + 1} teams · ${S.ranklist.problems.length} problems · ${
-    S.ranklist.sourceName || "本地榜单"
-  }`;
+  const ownTeamCount = S.multiTeam ? Math.max(1, S.participants.length) : 1;
+  const baseMeta = `${S.ranklist.teams.length + ownTeamCount} teams · ${
+    S.ranklist.problems.length
+  } problems · ${S.ranklist.sourceName || "本地榜单"}`;
   if (isCcpc && board?.ccpc?.blindActive) {
     refs.boardMeta.textContent = `${baseMeta} · CCPC 新榜（公开阈值 ${board.ccpc.threshold} AC · 已公开 ${board.ccpc.revealedIndices.length}/${S.ranklist.problems.length} 题）`;
   } else if (isCcpc) {
@@ -1043,7 +1440,11 @@ function renderRow(row, board, problems, medalsOn, rankInfo) {
     : "";
 
   const badges = [];
-  if (row.isOwn) badges.push('<span class="team-badge you">YOU</span>');
+  if (row.isOwn) {
+    badges.push(
+      `<span class="team-badge you">${row.isMe ? "我的队" : "本场队伍"}</span>`,
+    );
+  }
   if (row.official === false) badges.push('<span class="team-badge">unofficial</span>');
   const markers = (row.markers || [])
     .slice(0, 2)
@@ -1273,6 +1674,8 @@ function refreshBoard(force = false) {
     scoreboardMode: S.settings?.scoreboardMode || "icpc",
     ccpc: S.settings?.ccpc || {},
     ownTeam: S.settings?.team || S.team || { name: "我的 VP 队" },
+    participants: S.multiTeam ? S.participants : [],
+    viewerId: S.viewer?.participantId || null,
     medals: S.settings?.medals || {},
   });
   S.board = board;
@@ -1290,11 +1693,14 @@ function refreshBoard(force = false) {
 
 function renderSubmissions() {
   if (!refs.submissionList) return;
-  const list = [...S.submissions].sort((a, b) => {
-    const byTime = (b.contestTimeMs || 0) - (a.contestTimeMs || 0);
-    if (byTime !== 0) return byTime;
-    return (Date.parse(b.addedAt || 0) || 0) - (Date.parse(a.addedAt || 0) || 0);
-  });
+  const playerView = S.multiTeam && S.viewer?.role === "player" && S.myParticipantId;
+  const list = S.submissions
+    .filter((sub) => (playerView ? sub.participantId === S.myParticipantId : true))
+    .sort((a, b) => {
+      const byTime = (b.contestTimeMs || 0) - (a.contestTimeMs || 0);
+      if (byTime !== 0) return byTime;
+      return (Date.parse(b.addedAt || 0) || 0) - (Date.parse(a.addedAt || 0) || 0);
+    });
   refs.subsCount.textContent = String(list.length);
   refs.menuSubsCount.textContent = String(list.length);
   refs.subsEmpty.hidden = list.length > 0;
@@ -1314,6 +1720,10 @@ function renderSubmissions() {
           ? `${sourceLabel(sub.source)} 在线交题${sub.language ? ` (${sub.language})` : ""}`
           : sourceLabel(sub.source),
       ];
+      if (S.multiTeam) {
+        const team = sub.participantId ? participantName(sub.participantId) : "";
+        if (team) meta.unshift(team);
+      }
       if (sub.attemptNo) meta.push(`第 ${sub.attemptNo} 发通过`);
       if (sub.extraFails > 0) meta.push(`+${sub.extraFails} 次失败`);
       if (sub.handle) meta.push(sub.handle);
@@ -1326,9 +1736,13 @@ function renderSubmissions() {
         <td class="sub-problem">${escapeHtml(sub.problem || "?")}</td>
         <td><span class="verdict-tag ${verdict}">${escapeHtml(resultLabel(verdict))}</span></td>
         <td>${escapeHtml(title)}<div class="sub-detail">${escapeHtml(meta.join(" · "))}${extLink}</div></td>
-        <td><button type="button" class="icon-btn" data-delete-sub="${escapeAttr(
-          sub.id,
-        )}" title="删除这条记录"><svg class="nav-icon"><use href="#i-trash"></use></svg></button></td>
+        <td>${
+          S.viewer?.role === "admin"
+            ? `<button type="button" class="icon-btn" data-delete-sub="${escapeAttr(
+                sub.id,
+              )}" title="删除这条记录"><svg class="nav-icon"><use href="#i-trash"></use></svg></button>`
+            : ""
+        }</td>
       </tr>`;
     })
     .join("");
@@ -1336,7 +1750,11 @@ function renderSubmissions() {
 
 function notifyNewSubmissions(ids) {
   const set = new Set(ids);
-  const items = S.submissions.filter((sub) => set.has(sub.id));
+  const items = S.submissions.filter(
+    (sub) =>
+      set.has(sub.id) &&
+      (!S.multiTeam || S.viewer?.role !== "player" || sub.participantId === S.myParticipantId),
+  );
   for (const sub of items.slice(0, 3)) {
     const accepted = sub.accepted || sub.verdict === "AC" || sub.verdict === "FB";
     toast(
@@ -1967,11 +2385,59 @@ async function saveDetectSettings(event) {
 /* 离线补录                                                                    */
 /* -------------------------------------------------------------------------- */
 
+function scoreRowFor(participantId) {
+  if (!S.board) return null;
+  if (Array.isArray(S.board.ownRows) && S.board.ownRows.length) {
+    return (
+      S.board.ownRows.find((row) => row.participantId === participantId) ||
+      S.board.ownRows[0]
+    );
+  }
+  return S.board.own || null;
+}
+
+function manualTargetParticipantId() {
+  if (!S.multiTeam) return null;
+  if (S.viewer?.role === "player") return S.myParticipantId || null;
+  return S.manualTargetId || S.participants[0]?.id || null;
+}
+
+function buildManualTargetOptions() {
+  if (!refs.manualTargetWrap || !refs.manualTarget) return;
+  const list = S.multiTeam ? S.participants : [];
+  refs.manualTargetWrap.hidden = list.length < 2;
+  if (!list.length) {
+    refs.manualTarget.innerHTML = "";
+    return;
+  }
+  if (!S.manualTargetId || !list.some((p) => p.id === S.manualTargetId)) {
+    S.manualTargetId = S.viewer?.role === "player" ? S.myParticipantId : list[0]?.id;
+  }
+  refs.manualTarget.innerHTML = list
+    .map(
+      (p) =>
+        `<option value="${escapeAttr(p.id)}"${
+          p.id === S.manualTargetId ? " selected" : ""
+        }>${escapeHtml(p.name)}</option>`,
+    )
+    .join("");
+}
+
+function updateManualTargetHint() {
+  S.manualTargetId = refs.manualTarget?.value || S.manualTargetId;
+  buildProblemPicker();
+  if (S.manualProblem) {
+    refs.manualAttempt.value = String(existingAttemptsForAlias(S.manualProblem) + 1);
+  }
+  updateManualPreview();
+}
+
 function buildProblemPicker() {
   if (!S.ranklist || !S.board) return;
+  const row = scoreRowFor(manualTargetParticipantId());
   refs.manualProblems.innerHTML = S.ranklist.problems
     .map((problem, index) => {
-      const cell = S.board.own.cells[index];
+      const cell = row?.cells[index];
       const active = problem.alias === S.manualProblem;
       return `<button type="button" class="problem-choice ${active ? "active" : ""}" data-manual-problem="${escapeAttr(
         problem.alias,
@@ -1985,7 +2451,10 @@ function buildProblemPicker() {
 function existingAttemptsForAlias(alias) {
   const index = S.ranklist?.problems.findIndex((p) => p.alias === alias);
   if (index == null || index < 0) return 0;
-  return S.submissions.filter((s) => s.problemIndex === index).length;
+  const pid = manualTargetParticipantId();
+  return S.submissions.filter(
+    (s) => s.problemIndex === index && (pid ? s.participantId === pid : true),
+  ).length;
 }
 
 function openManual() {
@@ -1994,8 +2463,10 @@ function openManual() {
     return;
   }
   if (!S.board) refreshBoard(true);
+  buildManualTargetOptions();
+  const row = scoreRowFor(manualTargetParticipantId());
   if (!S.manualProblem) {
-    const unsolved = S.ranklist.problems.find((problem, index) => !S.board?.own?.cells[index]?.s);
+    const unsolved = S.ranklist.problems.find((problem, index) => !row?.cells[index]?.s);
     S.manualProblem = unsolved?.alias || S.ranklist.problems[0].alias;
   }
   S.manualVerdict = "AC";
@@ -2044,7 +2515,7 @@ function updateManualPreview() {
   const problem = S.ranklist.problems[index];
   const time = manualTargetTime();
   const existing = existingAttemptsForAlias(alias);
-  const solved = Boolean(S.board?.own?.cells[index]?.s);
+  const solved = Boolean(scoreRowFor(manualTargetParticipantId())?.cells[index]?.s);
   let penaltyText = "—";
   const timeText = time.valid ? formatClock(time.ms) : "时间格式错误";
   let attemptHint = "";
@@ -2090,6 +2561,7 @@ async function submitManual(event) {
     verdict: S.manualVerdict,
     attemptNo: Number(refs.manualAttempt.value) || 1,
     contestTimeMs: time.ms,
+    participantId: manualTargetParticipantId() || undefined,
   };
   refs.manualSubmitBtn.disabled = true;
   try {
@@ -2232,6 +2704,18 @@ function renderSubmitReadinessUI() {
   const r = S.submitReadiness;
   const qojReady = Boolean(r?.qoj?.ready);
   const cfReady = Boolean(r?.cf?.ready);
+  const locked = Boolean(S.multiTeam && S.room?.platform);
+  if (locked) {
+    S.submitSource = S.room.platform === "cf" ? "cf" : "qoj";
+    if (refs.submitPlatQoj) refs.submitPlatQoj.hidden = true;
+    if (refs.submitPlatCf) refs.submitPlatCf.hidden = true;
+    if (refs.submitPlatformNote) {
+      refs.submitPlatformNote.hidden = false;
+      refs.submitPlatformNote.textContent = `本场由管理员统一指定提交平台：${
+        S.submitSource === "cf" ? "Codeforces" : "QOJ"
+      }`;
+    }
+  }
 
   refs.submitPlatQoj?.classList.toggle("active", S.submitSource === "qoj");
   refs.submitPlatCf?.classList.toggle("active", S.submitSource === "cf");
@@ -2255,11 +2739,17 @@ function renderSubmitReadinessUI() {
 
   const activeInfo = S.submitSource === "cf" ? r?.cf : r?.qoj;
   const needConfig = activeInfo ? !activeInfo.ready : false;
+  const playerMode = Boolean(S.multiTeam && S.viewer?.role === "player");
+  const adminMultiTeam = Boolean(S.multiTeam && S.viewer?.role === "admin");
   if (refs.submitQuickConfig) {
-    refs.submitQuickConfig.hidden = !needConfig;
-    if (needConfig) {
+    refs.submitQuickConfig.hidden = !needConfig || adminMultiTeam;
+    if (needConfig && !adminMultiTeam) {
+      const urlField = refs.submitQuickUrl?.closest(".form-field");
+      if (urlField) urlField.hidden = playerMode;
       if (S.submitSource === "cf") {
-        refs.submitQuickTitle.textContent = "快速配置 Codeforces 交题凭据";
+        refs.submitQuickTitle.textContent = playerMode
+          ? "填写你的 Codeforces 登录 Cookie"
+          : "快速配置 Codeforces 交题凭据";
         refs.submitQuickUrlLabel.textContent = "CF 比赛链接 (Contest / Gym / Group)";
         refs.submitQuickUrl.placeholder = "https://codeforces.com/gym/105500 或 Group 比赛链接";
         refs.submitQuickUrl.value = activeInfo.contestUrl || S.settings?.codeforces?.contestUrl || "";
@@ -2267,7 +2757,9 @@ function renderSubmitReadinessUI() {
         refs.submitQuickCookie.placeholder =
           "F12 → Network 右键带齿轮图标 ⚙️ 的请求（勿选「自 service worker」行）→ 复制为 cURL (bash) 或 (cmd)";
       } else {
-        refs.submitQuickTitle.textContent = "快速配置 QOJ 交题凭据";
+        refs.submitQuickTitle.textContent = playerMode
+          ? "填写你的 QOJ 登录 Cookie"
+          : "快速配置 QOJ 交题凭据";
         refs.submitQuickUrlLabel.textContent = "QOJ 比赛链接或编号";
         refs.submitQuickUrl.placeholder = "https://qoj.ac/contest/3945 或 3945";
         refs.submitQuickUrl.value = activeInfo.contestUrl || S.settings?.qoj?.contestUrl || "";
@@ -2276,13 +2768,21 @@ function renderSubmitReadinessUI() {
       }
     }
   }
+  if (adminMultiTeam && refs.submitPlatformNote) {
+    refs.submitPlatformNote.textContent = `本场提交平台已锁定为 ${
+      S.submitSource === "cf" ? "Codeforces" : "QOJ"
+    }；各队交题与同步凭据在「比赛管理 → 已加入的队伍」里由各队自己填写。`;
+  }
 }
 
 async function refreshSubmitInfo({ pickRecommended = false } = {}) {
   try {
     const info = await api("/api/submit/info");
     S.submitReadiness = info.readiness || null;
-    if (pickRecommended && info.readiness?.recommendedSource) {
+    if (info.platform) S.room = { ...(S.room || {}), platform: info.platform };
+    if (S.multiTeam) {
+      S.submitSource = (info.platform || S.room?.platform) === "cf" ? "cf" : "qoj";
+    } else if (pickRecommended && info.readiness?.recommendedSource) {
       S.submitSource = info.readiness.recommendedSource;
     }
     renderSubmitReadinessUI();
@@ -2293,6 +2793,14 @@ async function refreshSubmitInfo({ pickRecommended = false } = {}) {
 }
 
 function selectSubmitSource(source) {
+  if (S.multiTeam && S.room?.platform) {
+    toast(
+      `本场提交平台已由管理员锁定为 ${S.room.platform === "cf" ? "Codeforces" : "QOJ"}。`,
+      "warn",
+    );
+    renderSubmitReadinessUI();
+    return;
+  }
   S.submitSource = source === "cf" ? "cf" : "qoj";
   renderSubmitReadinessUI();
   populateSubmitLanguages();
@@ -2301,6 +2809,40 @@ function selectSubmitSource(source) {
 async function saveQuickSubmitCreds() {
   const url = refs.submitQuickUrl.value.trim();
   const cookie = refs.submitQuickCookie.value.trim();
+  const me = myParticipant();
+  const playerMode = S.multiTeam && S.viewer?.role === "player" && me;
+
+  if (playerMode) {
+    if (!cookie) {
+      toast("请粘贴你的登录 Cookie 或整段 cURL。", "warn");
+      return;
+    }
+    refs.btnSubmitSaveQuick.disabled = true;
+    refs.submitQuickHint.textContent = "正在保存…";
+    try {
+      const patch = S.submitSource === "cf" ? { cf: { cookie } } : { qoj: { cookie } };
+      const res = await api(`/api/participants/${encodeURIComponent(me.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (res.participant) {
+        S.participants = S.participants.map((p) =>
+          p.id === res.participant.id ? res.participant : p,
+        );
+      }
+      refs.submitQuickCookie.value = "";
+      refs.submitQuickHint.textContent = "";
+      await refreshSubmitInfo();
+      toast("你的交题凭据已保存，现在可以直接提交代码。", "ok", "凭据已就绪");
+    } catch (err) {
+      refs.submitQuickHint.textContent = err.message;
+      toast(err.message, "error", "保存失败");
+    } finally {
+      refs.btnSubmitSaveQuick.disabled = false;
+    }
+    return;
+  }
+
   if (!url && !cookie) {
     toast("请填写比赛链接和登录 Cookie（或直接粘贴整段 cURL）。", "warn");
     return;
@@ -2509,7 +3051,12 @@ function openTeamDetail(teamId) {
       let events = [];
       if (row.isOwn) {
         events = S.submissions
-          .filter((sub) => sub.problemIndex === p && sub.contestTimeMs <= effective)
+          .filter(
+            (sub) =>
+              sub.problemIndex === p &&
+              (row.participantId ? sub.participantId === row.participantId : true) &&
+              sub.contestTimeMs <= effective,
+          )
           .sort((a, b) => a.contestTimeMs - b.contestTimeMs);
       } else if (team && !(hideIdentity && slot.tier === 4)) {
         events = (team.events || []).filter((event) => event.p === p && event.t <= effective);
@@ -2556,7 +3103,9 @@ function openTeamDetail(teamId) {
       <div class="detail-avatar">${escapeHtml(initials(row.name))}</div>
       <div class="detail-meta">
         <h3>${escapeHtml(row.name)}${row.medal ? ` ${medalIcon(row.medal)}` : ""}</h3>
-        <p>${escapeHtml(row.organization || "个人 / 无单位")}${medalText}${row.isOwn ? " · 我的 VP 队" : ""}</p>
+        <p>${escapeHtml(row.organization || "个人 / 无单位")}${medalText}${
+          row.isOwn ? (row.isMe ? " · 我的队伍" : " · 本场队伍") : ""
+        }</p>
       </div>
       <div class="detail-stats">
         <div><strong>${row.rank}</strong><span>rank</span></div>
@@ -2770,12 +3319,383 @@ async function clearIgnored() {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 比赛管理（服务器端）                                                        */
+/* -------------------------------------------------------------------------- */
+
+function formatSyncTime(value) {
+  if (!value) return "从未";
+  try {
+    return new Date(value).toLocaleTimeString("zh-CN", { hour12: false });
+  } catch {
+    return "—";
+  }
+}
+
+function participantSyncState(p) {
+  const qoj = p.qoj || {};
+  if (qoj.lastError) return { cls: "status-error", text: `失败：${qoj.lastError}` };
+  if (qoj.lastSuccessAt) {
+    return {
+      cls: "status-ok",
+      text: `${formatSyncTime(qoj.lastSuccessAt)} 同步 · ${qoj.lastCount || 0} 条（新增 ${
+        qoj.lastNew || 0
+      }）`,
+    };
+  }
+  if (qoj.running) return { cls: "", text: "同步中…" };
+  if (!qoj.enabled) return { cls: "", text: "已关闭自动同步" };
+  if (!qoj.hasCookie) return { cls: "status-error", text: "缺少 Cookie" };
+  if (!qoj.username) return { cls: "", text: "缺少用户名" };
+  return { cls: "", text: "等待开赛后同步" };
+}
+
+function renderRoomTeams() {
+  if (!refs.roomTeamList) return;
+  const list = S.participants || [];
+  refs.roomTeamCount.textContent = String(list.length);
+  refs.roomTeamEmpty.hidden = list.length > 0;
+  refs.roomTeamList.innerHTML = list
+    .map((p) => {
+      const status = participantSyncState(p);
+      const cfMode = (S.room?.platform || "qoj") === "cf";
+      const accountText = cfMode
+        ? p.cf?.handles
+          ? `${escapeHtml(p.cf.handles)}${p.cf.hasCookie ? "" : ' · <span class="status-error">无 Cookie</span>'}`
+          : "未填写"
+        : p.qoj?.username
+          ? `${escapeHtml(p.qoj.username)}${p.qoj.hasCookie ? "" : ' · <span class="status-error">无 Cookie</span>'}`
+          : "未填写";
+      const memberText = (p.members || []).length ? p.members.join("、") : p.organization || "—";
+      return `<tr data-participant-row="${escapeAttr(p.id)}">
+        <td class="team-cell">
+          <strong>${escapeHtml(p.name)}${p.online ? ' <span class="badge bg-success">在线</span>' : ""}</strong>
+          <small>${escapeHtml(memberText)}</small>
+        </td>
+        <td>${accountText}</td>
+        <td>${p.submissionCount || 0}</td>
+        <td class="${status.cls}">${escapeHtml(status.text)}</td>
+        <td>
+          <div class="team-actions">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-room-sync="${escapeAttr(
+              p.id,
+            )}" title="用该队 Cookie 立即同步 QOJ">
+              <svg class="nav-icon"><use href="#i-refresh"></use></svg>
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-room-remove="${escapeAttr(
+              p.id,
+            )}" title="移除该队伍及其提交">
+              <svg class="nav-icon"><use href="#i-trash"></use></svg>
+            </button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+}
+
+function fillRoomDialog() {
+  if (!refs.roomDialog) return;
+  const room = S.room || {};
+  if (refs.roomCodeValue) refs.roomCodeValue.textContent = room.code || "—";
+  if (refs.roomAdminKeyValue) refs.roomAdminKeyValue.textContent = S.adminKey || "—";
+  if (refs.roomServerHint) {
+    const urls = [`${location.protocol}//${location.host}`];
+    refs.roomServerHint.textContent = urls.join(" / ");
+    refs.roomServerHint.title = "选手在同一局域网内打开这个地址，选择“选手 · 客户端”";
+  }
+  if (refs.roomPlatformQoj) refs.roomPlatformQoj.checked = room.platform !== "cf";
+  if (refs.roomPlatformCf) refs.roomPlatformCf.checked = room.platform === "cf";
+  if (refs.roomHint) {
+    const platformText = room.platform === "cf" ? "Codeforces" : "QOJ";
+    const count = Number(room.participantCount) || 0;
+    refs.roomHint.textContent = count
+      ? `本场提交平台：${platformText} · 已加入 ${count} 支队伍`
+      : `本场提交平台：${platformText} · 还没有队伍加入`;
+  }
+  renderRoomTeams();
+}
+
+async function openRoomDialog() {
+  try {
+    const data = await api("/api/room");
+    S.room = data.room || S.room;
+    S.participants = Array.isArray(data.participants) ? data.participants : S.participants;
+    S.multiTeam = Boolean(data.multiTeam ?? S.participants.length);
+    fillRoomDialog();
+    openDialog(refs.roomDialog);
+  } catch (error) {
+    toast(error.message, "error", "打开比赛管理失败");
+  }
+}
+
+async function changeRoomPlatform(platform) {
+  try {
+    const res = await api("/api/room", {
+      method: "PATCH",
+      body: JSON.stringify({ platform }),
+    });
+    S.room = res.room;
+    applyRoleUI();
+    fillRoomDialog();
+    toast(`本场提交平台已切换为 ${platform === "cf" ? "Codeforces" : "QOJ"}。`, "ok", "已保存");
+  } catch (error) {
+    toast(error.message, "error", "切换平台失败");
+    fillRoomDialog();
+  }
+}
+
+async function regenerateRoomCode() {
+  const ok = await confirmAction({
+    title: "更换房间码？",
+    message: "已经加入的队伍不受影响；还没加入的选手需要新房间码。",
+    confirmText: "更换",
+    danger: false,
+  });
+  if (!ok) return;
+  try {
+    const res = await postJson("/api/room/code");
+    S.room = res.room;
+    fillRoomDialog();
+    toast(`新房间码：${res.room.code}`, "ok");
+  } catch (error) {
+    toast(error.message, "error", "更换失败");
+  }
+}
+
+async function regenerateAdminKey() {
+  const ok = await confirmAction({
+    title: "更换管理密钥？",
+    message: "其他电脑上的管理员需要重新输入新密钥才能进入。",
+    confirmText: "更换",
+  });
+  if (!ok) return;
+  try {
+    const res = await postJson("/api/room/key");
+    S.room = res.room;
+    S.adminKey = res.room.adminKey;
+    writeStored(IDENTITY.adminKey, res.room.adminKey || "");
+    fillRoomDialog();
+    toast(`新管理密钥：${res.room.adminKey}`, "ok");
+  } catch (error) {
+    toast(error.message, "error", "更换失败");
+  }
+}
+
+async function syncAllParticipants() {
+  const source = S.room?.platform === "cf" ? "cf" : "qoj";
+  refs.btnRoomSyncAll.disabled = true;
+  try {
+    const res = await postJson("/api/detectors/poll", { source });
+    if (!res.ok) toast(res.error || "同步失败", "error", "同步失败");
+    else toast(`新增 ${res.newCount || 0} 条提交。`, "ok", "已同步所有队伍");
+    await loadState({ silent: true });
+    fillRoomDialog();
+  } catch (error) {
+    toast(error.message, "error", "同步失败");
+  } finally {
+    refs.btnRoomSyncAll.disabled = false;
+  }
+}
+
+async function syncParticipant(id) {
+  const button = $(`[data-room-sync="${id}"]`);
+  if (button) button.disabled = true;
+  try {
+    const res = await postJson(`/api/participants/${encodeURIComponent(id)}/sync`);
+    if (!res.ok) toast(res.error || "同步失败", "error", "同步失败");
+    else toast(`新增 ${res.newCount || 0} 条提交。`, "ok", "同步完成");
+    await loadState({ silent: true });
+    renderRoomTeams();
+  } catch (error) {
+    toast(error.message, "error", "同步失败");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function removeParticipant(id) {
+  const team = S.participants.find((p) => p.id === id);
+  const ok = await confirmAction({
+    title: `移除 ${team?.name || "该队伍"}？`,
+    message: "该队伍及其全部提交记录会从本场移除，选手需要重新加入。",
+    confirmText: "移除",
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/participants/${encodeURIComponent(id)}`, { method: "DELETE" });
+    toast("队伍已移除。", "ok");
+    await loadState({ silent: true });
+    fillRoomDialog();
+  } catch (error) {
+    toast(error.message, "error", "移除失败");
+  }
+}
+
+async function copyText(text, label) {
+  const value = String(text || "");
+  if (!value || value === "—") {
+    toast("暂无可复制的内容。", "warn");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    toast(`${label}已复制。`, "ok");
+  } catch {
+    window.prompt(`复制${label}：`, value);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 我的队伍（选手端）                                                          */
+/* -------------------------------------------------------------------------- */
+
+function renderPlayerSyncState(me) {
+  if (!refs.playerSyncState) return;
+  const status = participantSyncState(me || {});
+  const qoj = me?.qoj || {};
+  const detail = qoj.lastSuccessAt
+    ? `最近成功 ${formatSyncTime(qoj.lastSuccessAt)} · 识别 ${qoj.lastCount || 0} 条 / 新增 ${
+        qoj.lastNew || 0
+      } 条`
+    : "开赛后会按间隔自动同步。";
+  refs.playerSyncState.innerHTML = `<svg class="nav-icon"><use href="#i-wifi"></use></svg><span>${
+    qoj.hasCookie ? "QOJ 凭证已保存" : "还没有保存 QOJ 登录凭证"
+  } · ${escapeHtml(status.text)}<br /><span class="text-muted small">${escapeHtml(detail)}</span></span>`;
+}
+
+function fillPlayerForm() {
+  const me = myParticipant();
+  if (!me || !refs.playerForm) return;
+  refs.playerTeamName.value = me.name || "";
+  refs.playerOrg.value = me.organization || "";
+  refs.playerMembers.value = (me.members || []).join(", ");
+  refs.playerQojUsername.value = me.qoj?.username || "";
+  refs.playerQojUserId.value = me.qoj?.userId || "";
+  refs.playerQojCookie.value = "";
+  refs.playerQojCookie.placeholder = me.qoj?.hasCookie
+    ? "已保存登录凭证；留空表示不修改，粘贴新内容可覆盖"
+    : "粘贴 __Host-UOJSESSID=... 或浏览器 Copy as cURL";
+  refs.playerSyncEnabled.checked = me.qoj?.enabled !== false;
+  const cfMode = (S.room?.platform || "qoj") === "cf";
+  if (refs.playerCfFields) refs.playerCfFields.hidden = !cfMode;
+  if (refs.playerCfCookieField) refs.playerCfCookieField.hidden = !cfMode;
+  if (refs.playerCfHandles) refs.playerCfHandles.value = me.cf?.handles || "";
+  if (refs.playerCfCookie) {
+    refs.playerCfCookie.value = "";
+    refs.playerCfCookie.placeholder = me.cf?.hasCookie
+      ? "已保存 CF 登录凭证；留空表示不修改"
+      : "粘贴 codeforces.com 的 Cookie 或 Copy as cURL";
+  }
+  refs.playerHint.textContent = cfMode
+    ? "本场由管理员指定在 Codeforces 提交：Handle 用于同步状态，Cookie 用于直接交题。"
+    : "只有你自己的队伍能看到并修改这些信息；其他队伍看不到你的 Cookie。";
+  renderPlayerSyncState(me);
+}
+
+async function openPlayerDialog() {
+  try {
+    const data = await api("/api/room");
+    S.participants = Array.isArray(data.participants) ? data.participants : S.participants;
+    S.myParticipantId = data.viewer?.participantId || S.myParticipantId;
+    fillPlayerForm();
+    openDialog(refs.playerDialog);
+  } catch (error) {
+    toast(error.message, "error", "读取队伍信息失败");
+  }
+}
+
+async function savePlayerInfo(event) {
+  event?.preventDefault();
+  const me = myParticipant();
+  if (!me) {
+    toast("队伍信息还没有加载完成。", "warn");
+    return;
+  }
+  refs.btnPlayerSave.disabled = true;
+  try {
+    const qoj = {
+      enabled: refs.playerSyncEnabled.checked,
+    };
+    const qojUsername = refs.playerQojUsername.value.trim();
+    const qojUserId = refs.playerQojUserId.value.trim();
+    if (qojUsername) qoj.username = qojUsername;
+    if (qojUserId) qoj.userId = qojUserId;
+    const cookie = refs.playerQojCookie.value.trim();
+    if (cookie) qoj.cookie = cookie;
+    const cf = {
+      handles: refs.playerCfHandles?.value.trim() || "",
+    };
+    const cfCookie = refs.playerCfCookie?.value.trim() || "";
+    if (cfCookie) cf.cookie = cfCookie;
+    const patch = {
+      name: refs.playerTeamName.value.trim(),
+      organization: refs.playerOrg.value.trim(),
+      members: refs.playerMembers.value,
+      qoj,
+    };
+    if ((S.room?.platform || "qoj") === "cf") patch.cf = cf;
+    const res = await api(`/api/participants/${encodeURIComponent(me.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (res.participant) {
+      S.participants = S.participants.map((p) => (p.id === res.participant.id ? res.participant : p));
+    }
+    fillPlayerForm();
+    applyRoleUI();
+    toast("队伍信息已保存。", "ok");
+    await loadState({ silent: true });
+  } catch (error) {
+    toast(error.message, "error", "保存失败");
+  } finally {
+    refs.btnPlayerSave.disabled = false;
+  }
+}
+
+async function syncMyTeam() {
+  const me = myParticipant();
+  if (!me) return;
+  refs.btnPlayerSync.disabled = true;
+  try {
+    const res = await postJson(`/api/participants/${encodeURIComponent(me.id)}/sync`);
+    if (!res.ok) toast(res.error || "同步失败", "error", "同步失败");
+    else toast(`新增 ${res.newCount || 0} 条提交。`, "ok", "同步完成");
+    await loadState({ silent: true });
+    fillPlayerForm();
+  } catch (error) {
+    toast(error.message, "error", "同步失败");
+  } finally {
+    refs.btnPlayerSync.disabled = false;
+  }
+}
+
+async function leaveRoom() {
+  const ok = await confirmAction({
+    title: "退出这场比赛？",
+    message: "退出后你的队伍与提交会从本场移除；需要重新加入才能继续。",
+    confirmText: "退出比赛",
+  });
+  if (!ok) return;
+  try {
+    await postJson("/api/room/leave", {});
+  } catch {
+    // 即使请求失败也清掉本地令牌，避免卡在无效状态。
+  }
+  clearPlayerToken();
+  writeSessionRole("");
+  location.reload();
+}
+
+/* -------------------------------------------------------------------------- */
 /* SSE                                                                         */
 /* -------------------------------------------------------------------------- */
 
 function connectSSE() {
   if (S.sse) S.sse.close();
-  const source = new EventSource("/api/stream");
+  const token = readStored(IDENTITY.token);
+  const source = new EventSource(
+    token ? `/api/stream?token=${encodeURIComponent(token)}` : "/api/stream",
+  );
   S.sse = source;
 
   source.addEventListener("hello", () => setConnection(true));
@@ -2816,6 +3736,53 @@ function toggleJuryMenu(open) {
 }
 
 function bindEvents() {
+  // ---- 身份入口 ----
+  $$("[data-role]", refs.roleGate).forEach((button) => {
+    button.addEventListener("click", () => chooseRole(button.dataset.role));
+  });
+  refs.roleAdminKeyToggle?.addEventListener("click", () => {
+    if (refs.roleAdminKeyBox) refs.roleAdminKeyBox.hidden = false;
+    refs.roleAdminKey?.focus();
+  });
+  refs.roleAdminKeySubmit?.addEventListener("click", submitAdminKey);
+  refs.roleAdminKey?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitAdminKey();
+    }
+  });
+  refs.joinForm?.addEventListener("submit", joinRoom);
+  refs.joinBack?.addEventListener("click", () => {
+    writeSessionRole("");
+    clearPlayerToken();
+    showRoleGate();
+  });
+  refs.joinCode?.addEventListener("blur", () => lookupJoinRoom(refs.joinCode.value));
+
+  // ---- 比赛管理 / 我的队伍 ----
+  refs.roomPlatformQoj?.addEventListener("change", () => changeRoomPlatform("qoj"));
+  refs.roomPlatformCf?.addEventListener("change", () => changeRoomPlatform("cf"));
+  refs.btnCopyRoomCode?.addEventListener("click", () => copyText(S.room?.code, "房间码"));
+  refs.btnCopyAdminKey?.addEventListener("click", () =>
+    copyText(S.adminKey || S.room?.adminKey, "管理密钥"),
+  );
+  refs.btnRoomRegenCode?.addEventListener("click", regenerateRoomCode);
+  refs.btnRoomRegenKey?.addEventListener("click", regenerateAdminKey);
+  refs.btnRoomSyncAll?.addEventListener("click", syncAllParticipants);
+  refs.roomTeamList?.addEventListener("click", (event) => {
+    const sync = event.target.closest("[data-room-sync]");
+    if (sync) {
+      syncParticipant(sync.dataset.roomSync);
+      return;
+    }
+    const remove = event.target.closest("[data-room-remove]");
+    if (remove) removeParticipant(remove.dataset.roomRemove);
+  });
+  refs.playerForm?.addEventListener("submit", savePlayerInfo);
+  refs.btnPlayerSync?.addEventListener("click", syncMyTeam);
+  refs.btnPlayerLeave?.addEventListener("click", leaveRoom);
+  refs.manualTarget?.addEventListener("change", () => updateManualTargetHint());
+
   refs.navToggle.addEventListener("click", () => {
     const show = !refs.menuDefault.classList.contains("show");
     refs.menuDefault.classList.toggle("show", show);
@@ -2871,6 +3838,12 @@ function bindEvents() {
         break;
       case "import":
         refs.hiddenRanklistFile.click();
+        break;
+      case "room":
+        openRoomDialog();
+        break;
+      case "player":
+        openPlayerDialog();
         break;
       case "export":
         downloadExport();
@@ -3177,8 +4150,9 @@ function bindEvents() {
 }
 
 function downloadExport() {
+  const key = readStored(IDENTITY.adminKey);
   const a = document.createElement("a");
-  a.href = "/api/export";
+  a.href = key ? `/api/export?adminKey=${encodeURIComponent(key)}` : "/api/export";
   a.download = "vp-session.json";
   document.body.appendChild(a);
   a.click();
@@ -3217,11 +4191,8 @@ async function init() {
   applyTheme(document.documentElement.dataset.theme || "light", false);
   bindEvents();
   updateClockUI(true);
-  const ok = await loadState();
-  if (ok) hideLoading();
-  connectSSE();
-  if (rafId) cancelAnimationFrame(rafId);
-  frame();
+  // 角色判定与首屏启动由 maybeBootAfterLoad() 在拿到 /api/state 后完成。
+  await loadState();
 
   // 看门狗：SSE 静默过久（例如被系统挂起）时主动对时。
   setInterval(() => {

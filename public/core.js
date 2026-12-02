@@ -278,6 +278,8 @@ function rowFromScore(base, score, problemCount) {
     members: base.members || [],
     markers: base.markers || [],
     isOwn: Boolean(base.isOwn),
+    participantId: base.participantId || null,
+    isMe: Boolean(base.isMe),
     cells: score.cells,
     solved: score.solved,
     penalty: score.penalty,
@@ -549,9 +551,8 @@ export function applyOwnFirstBlood(rows, problemCount = 0) {
     ownFirstBlood.push(p);
     ownCell.fb = true;
     for (const row of rows) {
-      if (row.isOwn) continue;
       const cell = row?.cells?.[p];
-      if (cell?.fb) cell.fb = false;
+      if (cell && cell !== ownCell && cell.fb) cell.fb = false;
     }
   }
   return ownFirstBlood;
@@ -601,20 +602,58 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
     ),
   );
 
-  const ownBase = {
-    id: "__me__",
-    seed: Number.MAX_SAFE_INTEGER,
-    name: options.ownTeam?.name || "我的 VP 队",
-    organization: options.ownTeam?.organization || "",
-    official: true,
-    members: options.ownTeam?.members || [],
-    markers: [],
-    isOwn: true,
-  };
-  const ownScore = scoreOwn(submissions, ownTime, problemCount, ownFreezeWindow);
-  const ownRow = rowFromScore(ownBase, ownScore, problemCount);
+  // 多队伍：每个选手（participant）各自生成一支「自己的队伍」行，
+  // 提交按 participantId 归属；单队伍模式仍沿用 options.ownTeam。
+  const participants = Array.isArray(options.participants)
+    ? options.participants.filter((p) => p && p.id)
+    : [];
+  const viewerId = options.viewerId || options.participantId || null;
+  const ownBaseList = [];
+  if (participants.length > 0) {
+    participants.forEach((participant, index) => {
+      ownBaseList.push({
+        id: `own:${participant.id}`,
+        participantId: participant.id,
+        isMe: participant.id === viewerId,
+        seed: Number.MAX_SAFE_INTEGER + index,
+        name: participant.name || `队伍 ${index + 1}`,
+        organization: participant.organization || "",
+        official: true,
+        members: participant.members || [],
+        markers: [],
+        isOwn: true,
+      });
+    });
+  } else {
+    ownBaseList.push({
+      id: "__me__",
+      participantId: null,
+      isMe: true,
+      seed: Number.MAX_SAFE_INTEGER,
+      name: options.ownTeam?.name || "我的 VP 队",
+      organization: options.ownTeam?.organization || "",
+      official: true,
+      members: options.ownTeam?.members || [],
+      markers: [],
+      isOwn: true,
+    });
+  }
 
-  const rows = historicalRows.concat(ownRow);
+  const scopedSubmissions = (participantId) =>
+    participantId
+      ? submissions.filter((submission) => submission && submission.participantId === participantId)
+      : submissions;
+
+  const ownRows = ownBaseList.map((base) =>
+    rowFromScore(
+      base,
+      scoreOwn(scopedSubmissions(base.participantId), ownTime, problemCount, ownFreezeWindow),
+      problemCount,
+    ),
+  );
+  const ownRow = ownRows.find((row) => row.isMe) || ownRows[0];
+
+  const rows = historicalRows.concat(ownRows);
   rows.sort(compareRows);
   rows.forEach((row, index) => {
     row.rank = index + 1;
@@ -636,26 +675,36 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   });
 
   // 严格封榜时仍然给侧边栏一个“内部实时”视图；不改变公开榜单。
+  // 多队伍时每支自己的队伍都有一份实时视图。
   let ownLive = ownRow;
+  let ownLiveRows = ownRows;
   if (ownFrozen) {
-    const liveScore = scoreOwn(submissions, elapsedMs, problemCount);
-    const liveRow = rowFromScore(ownBase, liveScore, problemCount);
+    const liveRows = ownBaseList.map((base) =>
+      rowFromScore(
+        base,
+        scoreOwn(scopedSubmissions(base.participantId), elapsedMs, problemCount),
+        problemCount,
+      ),
+    );
     // 内部实时视图也要判断抢一血，但不能改到公开榜单的行内数据，
-    // 所以这里把线下队伍的 cell 复制一份再算。
+    // 所以这里把线下队伍与自己的队伍都复制一份再算。
+    const cloneRow = (row) => ({
+      ...row,
+      cells: row.cells.map((cell) => ({ ...cell })),
+    });
     const projected = historicalRows
-      .map((row) => ({ ...row, isOwn: false, cells: row.cells.map((cell) => ({ ...cell })) }))
-      .concat({ ...liveRow, isOwn: true, cells: liveRow.cells.map((cell) => ({ ...cell })) })
+      .map(cloneRow)
+      .concat(liveRows.map(cloneRow))
       .sort(compareRows);
+    projected.forEach((row, index) => {
+      row.rank = index + 1;
+    });
     applyOwnFirstBlood(projected, problemCount);
-    const liveIndex = projected.findIndex((row) => row.isOwn);
-    liveRow.rank = liveIndex + 1;
     // 内部实时视图也需要奖牌档位，但不要覆盖公开榜单的分数线。
     applyMedalCategories(projected, options.medals);
-    liveRow.medal = projected[liveIndex]?.medal || null;
-    liveRow.medalIndex = projected[liveIndex]?.medalIndex || null;
-    // 一血标记也是在副本上算的，这里回填给侧边栏用的实时行。
-    if (projected[liveIndex]) liveRow.cells = projected[liveIndex].cells;
-    ownLive = liveRow;
+    const byId = new Map(projected.map((row) => [row.id, row]));
+    ownLiveRows = liveRows.map((row) => byId.get(row.id) || row);
+    ownLive = ownLiveRows.find((row) => row.isMe) || ownLiveRows[0];
   }
 
   const problemStats = ranklist.problems.map((problem, p) => {
@@ -680,7 +729,10 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
     ownFrozen,
     rows,
     own: ownRow,
+    ownRows,
     ownLive,
+    ownLiveRows,
+    viewerId,
     medals,
     problemStats,
     totalTeams: rows.length,

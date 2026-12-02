@@ -2633,3 +2633,241 @@ textarea.form-control {
     padding-top: 0;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* 多队伍：身份入口、房间管理、选手队伍                                        */
+/* -------------------------------------------------------------------------- */
+
+.role-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: var(--bg);
+}
+
+.role-card {
+  width: min(44rem, 100%);
+  max-height: calc(100vh - 3rem);
+  overflow: auto;
+  padding: 1.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  box-shadow: 0 1rem 3rem var(--shadow);
+}
+
+.role-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.8rem;
+}
+
+.role-card h1 {
+  font-size: 1.45rem;
+  margin: 0 0 0.4rem;
+}
+
+.role-lead {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin-bottom: 1.1rem;
+}
+
+.role-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.role-option {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+  text-align: left;
+  padding: 1rem;
+  border: 1.5px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.role-option:hover,
+.role-option:focus-visible {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 0.5rem 1.4rem var(--shadow);
+  outline: none;
+}
+
+.role-icon {
+  flex: 0 0 auto;
+  width: 2.2rem;
+  height: 2.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--callout-bg);
+  border: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.role-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.role-copy small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.role-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}
+
+.role-admin-key {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.7rem;
+}
+
+.role-admin-key .form-control {
+  flex: 1;
+}
+
+.join-card .join-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 0.9rem;
+  margin-bottom: 0.6rem;
+}
+
+.join-card .span-2 {
+  grid-column: span 2;
+}
+
+.join-hint {
+  min-height: 1.2em;
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 0.2rem 0 0.8rem;
+}
+
+.join-actions {
+  margin-top: 0.2rem;
+}
+
+.room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.16rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.room-pill strong {
+  color: var(--text);
+  letter-spacing: 0.06em;
+}
+
+.room-hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.room-hero-item {
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--callout-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+}
+
+.room-hero-item span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.room-hero-item strong {
+  font-size: 1.15rem;
+  letter-spacing: 0.1em;
+  word-break: break-all;
+}
+
+.room-tools {
+  margin: 0.4rem 0 1rem;
+}
+
+.room-team-title {
+  margin: 1rem 0 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.room-team-table td {
+  vertical-align: middle;
+  font-size: 0.85rem;
+}
+
+.room-team-table .team-cell strong {
+  display: block;
+}
+
+.room-team-table .team-cell small {
+  color: var(--muted);
+}
+
+.room-team-table .status-ok {
+  color: #1a7f37;
+}
+
+.room-team-table .status-error {
+  color: #d1242f;
+}
+
+.room-team-table .team-actions {
+  display: flex;
+  gap: 0.3rem;
+  justify-content: flex-end;
+}
+
+.sync-state-line {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: -0.2rem;
+}
+
+@media (max-width: 768px) {
+  .join-card .join-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .join-card .span-2 {
+    grid-column: span 1;
+  }
+}
+

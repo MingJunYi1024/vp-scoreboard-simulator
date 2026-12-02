@@ -1,5 +1,6 @@
 import http from "node:http";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { spawn } from "node:child_process";
@@ -280,6 +281,46 @@ function sanitizeDetectorResult(result) {
   };
 }
 
+/**
+ * 把检测结果写进会话。多队伍场景下，每条提交都要落到具体选手（participantId）：
+ * - 按选手 cookie 拉取时直接指定 participantId；
+ * - CF 公共状态页 / QOJ 公共提交页则按 handle 反查是哪个选手。
+ */
+function ingestDetectorSubmissions(source, result, { participantId = "", handle = "" } = {}) {
+  const existingMap = new Map(
+    store.session.submissions.filter((s) => s.externalKey).map((s) => [s.externalKey, s]),
+  );
+  const ignored = new Set(store.session.ignoredExternalKeys);
+  const newIds = [];
+  const updatedIds = [];
+  const wantedHandle = String(handle || "").trim().toLowerCase();
+  for (const candidate of result.submissions) {
+    if (!candidate.externalKey || ignored.has(candidate.externalKey)) continue;
+    const candidateHandle = String(candidate.handle || "").trim().toLowerCase();
+    if (wantedHandle && candidateHandle && candidateHandle !== wantedHandle) continue;
+    const owner =
+      participantId ||
+      (candidateHandle ? participantIdForHandle(source, candidate.handle) : "");
+    const next = owner ? { ...candidate, participantId: owner } : candidate;
+    const existing = existingMap.get(candidate.externalKey);
+    if (existing) {
+      if (
+        existing.verdict !== candidate.verdict ||
+        existing.pending !== candidate.pending ||
+        existing.accepted !== candidate.accepted ||
+        (owner && existing.participantId !== owner)
+      ) {
+        const updated = store.addSubmission({ ...next, id: existing.id });
+        updatedIds.push(updated.id);
+      }
+    } else {
+      const stored = store.addSubmission(next);
+      newIds.push(stored.id);
+    }
+  }
+  return { newIds, updatedIds };
+}
+
 async function runDetector(source, options = {}) {
   const { manual = false, dryRun = false, draft = null, now = Date.now(), waitForLock = false } =
     options;
@@ -298,6 +339,10 @@ async function runDetector(source, options = {}) {
   }
   if (!store.ranklist || !store.session) return { ok: false, error: "尚未导入榜单。" };
   const cfg = parseSourceConfig(source, draft || {});
+  // 多队伍时把每位选手的 CF handle 合并进同一次公共状态页读取。
+  if (source === "cf" && !draft && store.session.participants?.length) {
+    cfg.handles = mergedCfConfig().handles;
+  }
   const context = detectionContext(source, cfg, now);
   const sessionId = store.session.id;
 
@@ -333,34 +378,11 @@ async function runDetector(source, options = {}) {
       return { ok: false, source, error: "VP 会话已切换，本次同步结果已丢弃。" };
     }
 
-    const existingMap = new Map(
-      store.session.submissions
-        .filter((s) => s.externalKey)
-        .map((s) => [s.externalKey, s]),
-    );
-    const ignored = new Set(store.session.ignoredExternalKeys);
-    const newIds = [];
-    const updatedIds = [];
-    for (const candidate of result.submissions) {
-      if (!candidate.externalKey || ignored.has(candidate.externalKey)) continue;
-      const existing = existingMap.get(candidate.externalKey);
-      if (existing) {
-        if (
-          existing.verdict !== candidate.verdict ||
-          existing.pending !== candidate.pending ||
-          existing.accepted !== candidate.accepted
-        ) {
-          const updated = store.addSubmission({ ...candidate, id: existing.id });
-          updatedIds.push(updated.id);
-        }
-      } else {
-        const stored = store.addSubmission(candidate);
-        newIds.push(stored.id);
-      }
-    }
+    const { newIds, updatedIds } = ingestDetectorSubmissions(source, result);
 
     if (
       source === "qoj" &&
+      !store.session.participants.length &&
       result.diagnostics?.viewer &&
       (!store.session.settings.qoj.username ||
         String(store.session.settings.qoj.username).trim().toLowerCase() === "qingyu")
@@ -409,6 +431,93 @@ async function runDetector(source, options = {}) {
   }
 }
 
+/**
+ * 只同步某一位选手的 QOJ 提交：使用该选手自己的 Cookie 与用户名，
+ * 因此多个队伍可以同时登录不同的 QOJ 账号，互不影响。
+ */
+async function runParticipantDetector(participantId, options = {}) {
+  const { now = Date.now() } = options;
+  if (!store.session || !store.ranklist) return { ok: false, error: "尚未导入榜单。" };
+  const participant = store.findParticipant(participantId);
+  if (!participant) return { ok: false, error: "选手不存在。" };
+  if (!participant.qoj.enabled) return { ok: false, error: "该选手已关闭 QOJ 同步。" };
+  const cfg = store.participantQojConfig(participant);
+  if (!cfg.cookie) return { ok: false, error: "还没有填写 QOJ 登录凭证（Cookie）。" };
+  if (!String(cfg.username || "").trim()) return { ok: false, error: "还没有填写 QOJ 用户名。" };
+  if (!sourceHasConfig("qoj", cfg)) {
+    return { ok: false, error: "管理员还没有配置本场比赛的 QOJ 链接。" };
+  }
+  if (store.getPhase(now) === "ready" || !store.session.clock.firstStartedAt) {
+    return { ok: false, error: "VP 尚未开始，开始后再同步提交。" };
+  }
+  const lockKey = `qoj:${participant.id}`;
+  if (pollLocks[lockKey]) {
+    const deadline = Date.now() + 20_000;
+    while (pollLocks[lockKey] && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (pollLocks[lockKey]) return { ok: false, error: "该选手正在同步中，请稍候。" };
+  }
+  const sessionId = store.session.id;
+  participant.detect.lastAttemptAt = now;
+  store.saveSessionDebounced();
+  pollLocks[lockKey] = true;
+  try {
+    const context = detectionContext("qoj", cfg, now);
+    const result = await fetchQoj(cfg, context, { dryRun: false, allowNoStart: true, now });
+    if (!store.session || store.session.id !== sessionId) {
+      return { ok: false, error: "VP 会话已切换，本次同步结果已丢弃。" };
+    }
+    const target = store.findParticipant(participant.id);
+    if (!target) return { ok: false, error: "选手已被移除。" };
+    const { newIds, updatedIds } = ingestDetectorSubmissions("qoj", result, {
+      participantId: target.id,
+      handle: cfg.username,
+    });
+    target.detect = {
+      lastAttemptAt: now,
+      lastSuccessAt: now,
+      lastError: null,
+      lastWarnings: (result.warnings || []).slice(0, 10),
+      lastCount: result.submissions.length,
+      lastNew: newIds.length,
+    };
+    store.touch();
+    store.saveSession();
+    if (newIds.length > 0) {
+      console.log(`[qoj:${target.name}] 新增 ${newIds.length} 条提交。`);
+    }
+    broadcastState({ newSubmissionIds: [...newIds, ...updatedIds] });
+    return {
+      ok: true,
+      source: "qoj",
+      participantId: target.id,
+      newCount: newIds.length,
+      updatedCount: updatedIds.length,
+      ...sanitizeDetectorResult(result),
+      ingest: true,
+    };
+  } catch (error) {
+    const message = error?.message || String(error);
+    if (store.session?.id === sessionId) {
+      const target = store.findParticipant(participant.id);
+      if (target) {
+        target.detect.lastAttemptAt = now;
+        target.detect.lastError = message;
+        target.detect.lastWarnings = [];
+        target.detect.lastNew = 0;
+        store.touch();
+        store.saveSession();
+        broadcastState();
+      }
+      console.warn(`[qoj:${participant.name}] 同步失败：${message}`);
+    }
+    return { ok: false, source: "qoj", participantId: participant.id, error: message };
+  } finally {
+    pollLocks[lockKey] = false;
+  }
+}
+
 async function schedulerTick() {
   if (schedulerBusy) return;
   schedulerBusy = true;
@@ -419,10 +528,41 @@ async function schedulerTick() {
     if (phase === "ready") return;
     const autoPoll = Boolean(store.session.settings.autoPoll);
     const now = Date.now();
+    const multiTeam = store.session.participants.length > 0;
+
+    // 多队伍：每位选手用自己的 QOJ 凭据各自轮询，逐队串行，避免把 QOJ 打爆。
+    if (multiTeam) {
+      const targets = [];
+      for (const participant of store.session.participants) {
+        if (!participant.qoj.enabled) continue;
+        const cfg = store.participantQojConfig(participant);
+        if (!sourceHasConfig("qoj", cfg)) continue;
+        const lockKey = `qoj:${participant.id}`;
+        if (pollLocks[lockKey] || manualPending.has(lockKey)) continue;
+        const hasPending = store.session.submissions.some(
+          (s) => s.participantId === participant.id && s.pending,
+        );
+        if (!autoPoll && !hasPending) continue;
+        if (!hasPending && phase === "finished") continue;
+        const baseIntervalMs = effectivePollSeconds("qoj", cfg) * 1000;
+        const intervalMs = hasPending ? Math.min(baseIntervalMs, 2500) : baseIntervalMs;
+        const last = Number(participant.detect.lastAttemptAt) || 0;
+        if (now - last < intervalMs) continue;
+        targets.push(participant.id);
+      }
+      for (const id of targets) {
+        await runParticipantDetector(id, { now }).catch((error) => {
+          console.error("[qoj:participant] scheduler error", error);
+        });
+      }
+    }
+
     const sources = [];
     for (const source of ["cf", "qoj"]) {
+      if (multiTeam && source === "qoj") continue;
       const cfgKey = source === "cf" ? "codeforces" : "qoj";
-      const cfg = store.session.settings[cfgKey];
+      const cfg =
+        source === "cf" && multiTeam ? mergedCfConfig() : store.session.settings[cfgKey];
       const hasDirectPending = store.session.submissions.some(
         (s) => s.source === source && s.pending && s.directSubmitted,
       );
@@ -467,6 +607,9 @@ function publicLightState(now = Date.now(), extra = {}) {
       detectors: null,
       ignoredCount: 0,
       ranklist: null,
+      room: store.session ? store.getRoomPublic() : null,
+      participants: store.session ? store.participantsPublic({ now, running: pollLocks }) : [],
+      multiTeam: Boolean(store.session?.participants?.length),
       ...extra,
     };
   }
@@ -482,14 +625,21 @@ function publicLightState(now = Date.now(), extra = {}) {
     submissions: store.session.submissions,
     detectors: store.getDetectorStatus(),
     ignoredCount: store.session.ignoredExternalKeys.length,
+    room: store.getRoomPublic(),
+    participants: store.participantsPublic({ now, running: pollLocks }),
+    multiTeam: store.session.participants.length > 0,
     ...extra,
   };
 }
 
-function publicFullState(now = Date.now()) {
+function publicFullState(now = Date.now(), viewer = null) {
+  const room = store.session ? store.getRoomPublic({ includeAdminKey: viewer?.role === "admin" }) : null;
   return {
     ...publicLightState(now),
     appVersion: APP_VERSION,
+    viewer: viewer ? viewerPublic(viewer) : { role: "guest", participantId: null, local: false },
+    adminKey: viewer?.role === "admin" ? store.session?.room?.adminKey || "" : "",
+    room,
     ranklist: store.ranklist,
     limits: {
       maxSubmissionRecords: 5000,
@@ -598,6 +748,84 @@ function requireSession() {
   if (!store.session || !store.ranklist) throw new Error("尚未导入榜单。");
 }
 
+/* -------------------------------------------------------------------------- */
+/* 角色识别：服务器端（admin）与选手端（player）                               */
+/* -------------------------------------------------------------------------- */
+
+function isLocalRequest(req) {
+  const raw = String(req.socket?.remoteAddress || "");
+  return (
+    raw === "127.0.0.1" ||
+    raw === "::1" ||
+    raw === "::ffff:127.0.0.1" ||
+    raw === ""
+  );
+}
+
+function resolveViewer(req) {
+  const url = new URL(req.url, "http://localhost");
+  const token = String(
+    req.headers["x-vp-token"] || url.searchParams.get("token") || "",
+  ).trim();
+  const adminKey = String(
+    req.headers["x-vp-admin"] || url.searchParams.get("adminKey") || "",
+  ).trim();
+  const participant = token ? store.findParticipantByToken(token) : null;
+  if (participant) {
+    store.touchParticipant(participant.id);
+    return { role: "player", participantId: participant.id, participant, local: isLocalRequest(req) };
+  }
+  const room = store.session?.room;
+  if (isLocalRequest(req)) {
+    return { role: "admin", participantId: null, participant: null, local: true };
+  }
+  if (room?.adminKey && adminKey && adminKey === room.adminKey) {
+    return { role: "admin", participantId: null, participant: null, local: false };
+  }
+  return { role: "guest", participantId: null, participant: null, local: false };
+}
+
+function requireAdmin(req) {
+  const viewer = resolveViewer(req);
+  if (viewer.role !== "admin") {
+    throw new Error("需要管理员权限：请在服务器端操作，或填写正确的管理密钥。");
+  }
+  return viewer;
+}
+
+function viewerPublic(viewer) {
+  return {
+    role: viewer.role,
+    participantId: viewer.participantId || null,
+    local: Boolean(viewer.local),
+  };
+}
+
+function participantIdForHandle(source, handle) {
+  const value = String(handle || "").trim().toLowerCase();
+  if (!value || !store.session) return "";
+  for (const p of store.session.participants) {
+    const list =
+      source === "cf"
+        ? parseHandles(p.cf.handles)
+        : p.qoj.username
+          ? [p.qoj.username]
+          : [];
+    if (list.some((item) => String(item).trim().toLowerCase() === value)) return p.id;
+  }
+  return "";
+}
+
+function mergedCfConfig() {
+  const base = store.session?.settings.codeforces || {};
+  if (!store.session?.participants?.length) return base;
+  const set = new Set(parseHandles(base.handles));
+  for (const p of store.session.participants) {
+    for (const handle of parseHandles(p.cf.handles)) set.add(handle);
+  }
+  return { ...base, handles: [...set].join(",") };
+}
+
 function safeStaticPath(urlPath) {
   const decoded = decodeURIComponent(urlPath.split("?")[0]);
   const normalized = path.normalize(decoded).replace(/^([/\\])+/, "");
@@ -680,7 +908,8 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/state" && req.method === "GET") {
-    sendJson(req, res, 200, publicFullState());
+    const viewer = resolveViewer(req);
+    sendJson(req, res, 200, publicFullState(Date.now(), viewer));
     return true;
   }
 
@@ -710,6 +939,186 @@ async function handleApi(req, res, pathname, parsedUrl) {
       },
     });
     return true;
+  }
+
+  /* ------------------------------ 房间 / 多队伍 ------------------------------ */
+
+  if (pathname === "/api/room" && req.method === "GET") {
+    const viewer = resolveViewer(req);
+    sendJson(req, res, 200, {
+      ok: true,
+      room: store.getRoomPublic({ includeAdminKey: viewer.role === "admin" }),
+      participants: store.participantsPublic({ running: pollLocks }),
+      viewer: viewerPublic(viewer),
+      multiTeam: Boolean(store.session?.participants?.length),
+    });
+    return true;
+  }
+
+  if (pathname === "/api/room/lookup" && req.method === "GET") {
+    if (!store.session) {
+      sendJson(req, res, 200, {
+        ok: false,
+        room: null,
+        error: "服务器还没有导入榜单，请等管理员导入后再加入。",
+      });
+      return true;
+    }
+    const room = store.ensureRoom();
+    const code = String(parsedUrl?.searchParams.get("code") || "")
+      .trim()
+      .toUpperCase();
+    const ok = Boolean(code) && code === room.code;
+    sendJson(req, res, 200, {
+      ok,
+      room: {
+        code: room.code,
+        platform: room.platform,
+        title: room.title,
+        participantCount: store.session.participants.length,
+      },
+      hasRanklist: Boolean(store.ranklist),
+      title: store.ranklist?.contest?.title || "",
+    });
+    return true;
+  }
+
+  if (pathname === "/api/room/create" && req.method === "POST") {
+    requireAdmin(req);
+    if (!store.session) throw new Error("还没有导入榜单，导入后才会生成房间。");
+    const body = await readJson(req);
+    const room = store.ensureRoom();
+    if (body.platform === "qoj" || body.platform === "cf") {
+      store.setRoomPlatform(body.platform);
+    }
+    broadcastState();
+    sendJson(req, res, 200, {
+      ok: true,
+      room: store.getRoomPublic({ includeAdminKey: true }),
+    });
+    return true;
+  }
+
+  if (pathname === "/api/room" && req.method === "PATCH") {
+    requireAdmin(req);
+    const body = await readJson(req);
+    if (body.platform === "qoj" || body.platform === "cf") {
+      store.setRoomPlatform(body.platform);
+    }
+    broadcastState();
+    sendJson(req, res, 200, { ok: true, room: store.getRoomPublic({ includeAdminKey: true }) });
+    return true;
+  }
+
+  if (pathname === "/api/room/code" && req.method === "POST") {
+    requireAdmin(req);
+    const room = store.regenerateRoomCode();
+    broadcastState();
+    sendJson(req, res, 200, { ok: true, room: store.getRoomPublic({ includeAdminKey: true }) });
+    return true;
+  }
+
+  if (pathname === "/api/room/key" && req.method === "POST") {
+    requireAdmin(req);
+    store.regenerateAdminKey();
+    sendJson(req, res, 200, { ok: true, room: store.getRoomPublic({ includeAdminKey: true }) });
+    return true;
+  }
+
+  if (pathname === "/api/room/join" && req.method === "POST") {
+    if (!store.session) throw new Error("服务器尚未初始化。");
+    const body = await readJson(req);
+    const room = store.ensureRoom();
+    const code = String(body.code || "").trim().toUpperCase();
+    if (!code || code !== room.code) {
+      throw new Error("房间码不正确，请向管理员确认服务器地址栏里的房间码。");
+    }
+    const participant = store.addParticipant({
+      name: body.name ?? body.teamName,
+      organization: body.organization,
+      members: body.members,
+      qojUsername: body.qojUsername,
+      qojUserId: body.qojUserId,
+      qojCookie: body.qojCookie,
+      syncQoj: body.syncQoj,
+      cfHandles: body.cfHandles ?? body.cfHandle,
+      cfCookie: body.cfCookie,
+    });
+    broadcastState();
+    const publicList = store.participantsPublic({ running: pollLocks });
+    sendJson(req, res, 200, {
+      ok: true,
+      token: participant.token,
+      participant: publicList.find((p) => p.id === participant.id) || null,
+      room: store.getRoomPublic(),
+    });
+    return true;
+  }
+
+  if (pathname === "/api/room/heartbeat" && req.method === "POST") {
+    const viewer = resolveViewer(req);
+    if (!viewer.participantId) throw new Error("尚未以选手身份登录。");
+    store.touchParticipant(viewer.participantId);
+    sendJson(req, res, 200, { ok: true });
+    return true;
+  }
+
+  if (pathname === "/api/room/leave" && req.method === "POST") {
+    const viewer = resolveViewer(req);
+    if (viewer.role !== "player" || !viewer.participantId) {
+      throw new Error("尚未以选手身份登录。");
+    }
+    store.removeParticipant(viewer.participantId);
+    broadcastState();
+    sendJson(req, res, 200, { ok: true });
+    return true;
+  }
+
+  const participantMatch = pathname.match(/^\/api\/participants\/([^/]+)(\/sync)?$/);
+  if (participantMatch) {
+    const viewer = resolveViewer(req);
+    const id = decodeURIComponent(participantMatch[1]);
+    const isSelf = viewer.participantId === id;
+    const isSync = Boolean(participantMatch[2]);
+    const participant = store.findParticipant(id);
+    if (!participant) {
+      sendError(res, 404, "选手不存在。");
+      return true;
+    }
+    if (viewer.role !== "admin" && !isSelf) {
+      throw new Error("只能修改自己的队伍信息。");
+    }
+    if (isSync && req.method === "POST") {
+      const result = await runParticipantDetector(id, { now: Date.now() });
+      sendJson(req, res, 200, result);
+      return true;
+    }
+    if (req.method === "PATCH") {
+      const body = await readJson(req);
+      store.updateParticipant(id, body);
+      broadcastState();
+      const publicList = store.participantsPublic({ running: pollLocks });
+      sendJson(req, res, 200, {
+        ok: true,
+        participant: publicList.find((p) => p.id === id) || null,
+      });
+      return true;
+    }
+    if (req.method === "DELETE") {
+      if (viewer.role !== "admin") throw new Error("只有管理员可以移除选手。");
+      const removed = store.removeParticipant(id);
+      broadcastState();
+      sendJson(req, res, 200, { ok: true, removed: { id, name: removed?.name || "" } });
+      return true;
+    }
+    if (req.method === "GET") {
+      const publicList = store.participantsPublic({ running: pollLocks });
+      sendJson(req, res, 200, {
+        ok: true,
+        participant: publicList.find((p) => p.id === id) || null,
+      });
+      return true;
+    }
   }
 
   if (pathname === "/api/stream" && req.method === "GET") {
@@ -744,6 +1153,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/ranklist/import" && req.method === "POST") {
+    requireAdmin(req);
     const raw = await readBody(req);
     if (!raw.length) throw new Error("上传的榜单为空。");
     let fileName = "imported.srk.json";
@@ -764,6 +1174,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/ranklist/sample" && req.method === "POST") {
+    requireAdmin(req);
     const sample = store.findSampleRanklist();
     if (!sample) throw new Error("程序目录下没有找到 .srk.json 示例榜单。");
     const ranklist = parseRanklist(fs.readFileSync(sample, "utf8"), {
@@ -777,6 +1188,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/session/start" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     store.start(Date.now());
     broadcastState();
@@ -785,6 +1197,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/session/pause" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     store.pause(Date.now());
     broadcastState();
@@ -793,6 +1206,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/session/seek" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     if (!Number.isFinite(Number(body.elapsedMs))) throw new Error("elapsedMs 无效。");
@@ -803,6 +1217,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/session/reset" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     store.reset(Date.now(), {
@@ -815,6 +1230,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/settings" && (req.method === "PATCH" || req.method === "POST")) {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     store.updateSettings(body);
@@ -839,11 +1255,16 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/submissions/manual" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     const alias = String(body.problem || "").trim().toUpperCase();
     const index = store.ranklist.problems.findIndex((p) => p.alias === alias);
     if (index < 0) throw new Error("请选择有效的题目。");
+    const participantId = String(body.participantId || "");
+    if (participantId && !store.findParticipant(participantId)) {
+      throw new Error("补录目标队伍不存在。");
+    }
     const verdict = String(body.verdict || "AC").trim().toUpperCase();
     const allowed = new Set(["AC", "WA", "TLE", "RTE", "MLE", "CE", "OLE", "PE", "FAIL", "SKIPPED"]);
     if (!allowed.has(verdict)) throw new Error("不支持的手动评测结果。");
@@ -853,7 +1274,9 @@ async function handleApi(req, res, pathname, parsedUrl) {
     if (accepted) {
       attemptNo = Math.max(1, Math.floor(Number(body.attemptNo) || 1));
       const existingAttempts = store.session.submissions.filter(
-        (s) => s.problemIndex === index,
+        (s) =>
+          s.problemIndex === index &&
+          (participantId ? s.participantId === participantId : !store.session.participants.length),
       ).length;
       extraFails = Math.max(0, attemptNo - 1 - existingAttempts);
     }
@@ -866,6 +1289,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
     const submission = store.addSubmission({
       source: "manual",
       externalKey: "",
+      participantId,
       problem: alias,
       problemIndex: index,
       problemRaw: alias,
@@ -894,6 +1318,14 @@ async function handleApi(req, res, pathname, parsedUrl) {
       });
       return true;
     }
+    const viewer = resolveViewer(req);
+    const participant = viewer.participant;
+    const multiTeam = store.session.participants.length > 0;
+    const effectiveSettings = { ...store.session.settings };
+    if (participant) {
+      effectiveSettings.qoj = store.participantQojConfig(participant);
+      effectiveSettings.codeforces = store.participantCfConfig(participant);
+    }
     const now = Date.now();
     sendJson(req, res, 200, {
       ok: true,
@@ -903,8 +1335,13 @@ async function handleApi(req, res, pathname, parsedUrl) {
       phase: store.getPhase(now),
       elapsedMs: store.getElapsed(now),
       durationMs: store.session.clock.durationMs,
-      teamName: store.session.team.name,
-      readiness: getSubmitReadiness(store.session.settings, store.ranklist),
+      teamName: participant?.name || store.session.team.name,
+      multiTeam,
+      platform: multiTeam ? store.session.room.platform : "",
+      viewer: viewerPublic(viewer),
+      participantId: participant?.id || null,
+      canAutoStart: viewer.role === "admin",
+      readiness: getSubmitReadiness(effectiveSettings, store.ranklist),
       problems: store.ranklist.problems.map((p) => ({
         alias: p.alias,
         title: p.title,
@@ -917,20 +1354,42 @@ async function handleApi(req, res, pathname, parsedUrl) {
 
   if (pathname === "/api/submit/languages" && req.method === "GET") {
     requireSession();
-    const source = parsedUrl?.searchParams.get("source") === "cf" ? "cf" : "qoj";
+    const viewer = resolveViewer(req);
+    const participant = viewer.participant;
+    const multiTeam = store.session.participants.length > 0;
+    const source = multiTeam
+      ? store.session.room.platform
+      : parsedUrl?.searchParams.get("source") === "cf"
+        ? "cf"
+        : "qoj";
     const problemAlias = String(parsedUrl?.searchParams.get("problem") || "")
       .trim()
       .toUpperCase();
+    const effectiveSettings = { ...store.session.settings };
+    if (participant) {
+      effectiveSettings.qoj = store.participantQojConfig(participant);
+      effectiveSettings.codeforces = store.participantCfConfig(participant);
+    }
     const result = await fetchSubmitLanguages({
       source,
-      settings: store.session.settings,
+      settings: effectiveSettings,
       ranklist: store.ranklist,
       problemAlias,
     });
     if (result.viewerHandle) {
       let updated = false;
-      if (
+      if (participant) {
+        // 多队伍时只回填到当前选手，绝不改动其他队伍/全局配置。
+        if (source === "qoj" && !participant.qoj.username) {
+          participant.qoj.username = result.viewerHandle;
+          updated = true;
+        } else if (source === "cf" && !parseHandles(participant.cf.handles).length) {
+          participant.cf.handles = result.viewerHandle;
+          updated = true;
+        }
+      } else if (
         source === "qoj" &&
+        !multiTeam &&
         (!store.session.settings.qoj.username ||
           String(store.session.settings.qoj.username).trim().toLowerCase() === "qingyu")
       ) {
@@ -938,6 +1397,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
         updated = true;
       } else if (
         source === "cf" &&
+        !multiTeam &&
         parseHandles(store.session.settings.codeforces.handles).length === 0
       ) {
         store.session.settings.codeforces.handles = result.viewerHandle;
@@ -955,10 +1415,35 @@ async function handleApi(req, res, pathname, parsedUrl) {
 
   if (pathname === "/api/submit" && req.method === "POST") {
     requireSession();
+    const viewer = resolveViewer(req);
+    const participant = viewer.participant;
+    const multiTeam = store.session.participants.length > 0;
     const body = await readJson(req);
+    // 管理员（例如本机命令行交题）可以显式指定队伍；选手始终只能用自己的身份。
+    let target = participant;
+    if (multiTeam && !target) {
+      const wanted = String(body.participantId || "").trim();
+      if (viewer.role === "admin" && wanted) {
+        target = store.findParticipant(wanted);
+        if (!target) throw new Error("指定的队伍不存在。");
+      } else if (viewer.role === "admin") {
+        throw new Error("多队伍模式下请指定要记到哪支队伍（participantId）。");
+      } else {
+        throw new Error("请先以选手身份登录（填写队伍信息与 QOJ 凭据）后再交题。");
+      }
+    }
     const code = typeof body.code === "string" ? body.code : "";
     if (!code.trim()) throw new Error("提交代码不能为空。");
     if (code.length > 512 * 1024) throw new Error("提交代码过大（超过 512 KB）。");
+
+    // 多队伍时平台由管理员统一决定，选手端不能自行切换。
+    const source = multiTeam
+      ? store.session.room.platform
+      : body.source === "cf"
+        ? "cf"
+        : body.source === "qoj"
+          ? "qoj"
+          : "";
 
     const nowBefore = Date.now();
     const phase = store.getPhase(nowBefore);
@@ -967,7 +1452,12 @@ async function handleApi(req, res, pathname, parsedUrl) {
     }
     let autoStarted = false;
     if (phase === "ready") {
-      if (body.autoStart === false) {
+      // 多队伍时只有管理员可以开赛；选手交题不会偷偷把所有人的计时打开。
+      if (multiTeam) {
+        if (viewer.role !== "admin") {
+          throw new Error("VP 尚未开始，请等待管理员开始计时后再提交代码。");
+        }
+      } else if (body.autoStart === false) {
         throw new Error("VP 尚未开始，请先开始计时后再提交代码（或允许交题时自动开始）。");
       }
       store.start(nowBefore);
@@ -977,18 +1467,28 @@ async function handleApi(req, res, pathname, parsedUrl) {
     const submittedWallMs = Date.now();
     const submittedElapsedMs = store.getElapsed(submittedWallMs);
 
+    const effectiveSettings = { ...store.session.settings };
+    if (target) {
+      effectiveSettings.qoj = store.participantQojConfig(target);
+      effectiveSettings.codeforces = store.participantCfConfig(target);
+    }
+
     const remote = await submitSolution({
-      source: body.source,
+      source,
       problem: body.problem,
       language: body.language,
       code,
       fileName: typeof body.fileName === "string" ? body.fileName : "",
-      settings: store.session.settings,
+      settings: effectiveSettings,
       ranklist: store.ranklist,
     });
 
     if (remote.source === "qoj") {
-      if (
+      if (target) {
+        if (remote.viewerHandle && !target.qoj.username) {
+          target.qoj.username = remote.viewerHandle;
+        }
+      } else if (
         remote.viewerHandle &&
         (!store.session.settings.qoj.username ||
           String(store.session.settings.qoj.username).trim().toLowerCase() === "qingyu")
@@ -1000,7 +1500,11 @@ async function handleApi(req, res, pathname, parsedUrl) {
           store.session.clock.firstStartedAt || submittedWallMs;
       }
     } else if (remote.source === "cf") {
-      if (
+      if (target) {
+        if (remote.viewerHandle && !parseHandles(target.cf.handles).length) {
+          target.cf.handles = remote.viewerHandle;
+        }
+      } else if (
         remote.viewerHandle &&
         parseHandles(store.session.settings.codeforces.handles).length === 0
       ) {
@@ -1013,6 +1517,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
     const submission = store.addSubmission({
       source: remote.source,
       externalKey: `${remote.source}:${remote.submissionId}`,
+      participantId: target?.id || "",
       problem: problemObj ? problemObj.alias : remote.problem,
       problemIndex: problemObj ? problemObj.index : 0,
       problemRaw: remote.remoteProblem || remote.problem,
@@ -1022,7 +1527,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
       pending: true,
       contestTimeMs: submittedElapsedMs,
       createdAtMs: submittedWallMs,
-      handle: remote.viewerHandle || "",
+      handle: remote.viewerHandle || target?.qoj.username || target?.cf.handles || "",
       url: remote.submissionUrl || "",
       manual: false,
       directSubmitted: true,
@@ -1034,7 +1539,11 @@ async function handleApi(req, res, pathname, parsedUrl) {
     broadcastState({ newSubmissionIds: [submission.id] });
 
     setTimeout(() => {
-      runDetector(remote.source, { manual: false }).catch((err) => {
+      const refresh =
+        target && remote.source === "qoj"
+          ? runParticipantDetector(target.id, { now: Date.now() })
+          : runDetector(remote.source, { manual: false });
+      refresh.catch((err) => {
         console.warn(`[${remote.source}] post-submit poll failed:`, err?.message || err);
       });
     }, 1500).unref?.();
@@ -1044,6 +1553,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
       autoStarted,
       submission,
       remote,
+      participantId: target?.id || null,
     });
     return true;
   }
@@ -1068,6 +1578,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (subMatch && req.method === "DELETE") {
+    requireAdmin(req);
     requireSession();
     const id = decodeURIComponent(subMatch[1]);
     const removed = store.deleteSubmission(id);
@@ -1081,6 +1592,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/submissions/ignored/clear" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     store.clearIgnored();
     broadcastState();
@@ -1089,12 +1601,39 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/detectors/poll" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     const source = body.source === "qoj" ? "qoj" : "cf";
+    const participantId = String(body.participantId || "");
     manualPending.add(source);
     let result;
     try {
+      // 多队伍时 QOJ 没有“公共账号”可代查，必须逐队用各自的 Cookie 拉取。
+      if (source === "qoj" && store.session.participants.length > 0) {
+        const ids = participantId
+          ? [participantId]
+          : store.session.participants.filter((p) => p.qoj.enabled).map((p) => p.id);
+        if (ids.length === 0) {
+          sendJson(req, res, 200, { ok: false, source, error: "还没有开启 QOJ 同步的选手。" });
+          return true;
+        }
+        const results = [];
+        for (const id of ids) {
+          results.push(await runParticipantDetector(id, { now: Date.now() }));
+        }
+        const failed = results.filter((item) => !item.ok);
+        sendJson(req, res, 200, {
+          ok: failed.length === 0,
+          source,
+          participants: results,
+          newCount: results.reduce((sum, item) => sum + (item.newCount || 0), 0),
+          updatedCount: results.reduce((sum, item) => sum + (item.updatedCount || 0), 0),
+          submissions: results.flatMap((item) => item.submissions || []).slice(0, 300),
+          error: failed.length ? failed.map((item) => item.error).filter(Boolean).join("；") : "",
+        });
+        return true;
+      }
       result = await runDetector(source, { manual: true, waitForLock: true });
     } finally {
       manualPending.delete(source);
@@ -1104,6 +1643,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/detectors/test" && req.method === "POST") {
+    requireAdmin(req);
     requireSession();
     const body = await readJson(req);
     const source = body.source === "qoj" ? "qoj" : "cf";
@@ -1123,6 +1663,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
   }
 
   if (pathname === "/api/export" && req.method === "GET") {
+    requireAdmin(req);
     requireSession();
     const settings = store.getPublicSettings();
     const data = {
@@ -1217,14 +1758,29 @@ process.on("unhandledRejection", (error) => {
 
 server.listen(PORT, HOST, () => {
   const url = `http://${HOST}:${PORT}`;
+  const room = store.getRoomPublic({ includeAdminKey: true }) || {};
+  const lanUrls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item && item.family === "IPv4" && !item.internal) {
+        lanUrls.push(`http://${item.address}:${PORT}`);
+      }
+    }
+  }
   console.log("");
   console.log("  VP 跟榜模拟器已启动");
   console.log(`  ${url}`);
+  console.log(`  房间码：${room.code || "-"}    管理密钥：${room.adminKey || "-"}`);
+  if (lanUrls.length > 0) {
+    console.log("  选手端地址（同一局域网）：");
+    for (const item of lanUrls) console.log(`    ${item}`);
+  }
   console.log(
     store.ranklist
       ? `  当前榜单：${store.ranklist.contest.title}（${store.ranklist.teams.length} 队 / ${store.ranklist.problems.length} 题）`
       : "  等待导入榜单。",
   );
+  console.log(`  已报名队伍：${store.session?.participants?.length || 0} 支`);
   console.log("  关闭此窗口即停止服务；数据已落盘，下次打开会继续。");
   console.log("");
   if (process.argv.includes("--open")) openBrowser(url);

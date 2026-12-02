@@ -89,13 +89,25 @@
                 Big Screen
               </a>
             </li>
+            <li class="nav-item" data-admin-only hidden>
+              <a class="nav-link" href="#" data-action="room" title="房间码、提交平台与所有队伍">
+                <svg class="nav-icon"><use href="#i-users"></use></svg>
+                比赛管理
+              </a>
+            </li>
+            <li class="nav-item" data-player-only hidden>
+              <a class="nav-link" href="#" data-action="player" title="修改队伍信息与 QOJ 凭据">
+                <svg class="nav-icon"><use href="#i-users"></use></svg>
+                我的队伍
+              </a>
+            </li>
             <li class="nav-item dropdown" id="juryDropdown">
               <a class="nav-link dropdown-toggle" href="#" id="juryToggle" role="button" aria-expanded="false">
                 <svg class="nav-icon"><use href="#i-gavel"></use></svg>
                 Jury
               </a>
               <ul class="dropdown-menu" id="juryMenu" aria-labelledby="juryToggle">
-                <li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="toggle-play">
                     <svg class="nav-icon" id="menuPlayIcon"><use href="#i-play"></use></svg>
                     <span id="menuPlayText">开始 VP</span>
@@ -108,7 +120,7 @@
                     <kbd>U</kbd>
                   </button>
                 </li>
-                <li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="manual">
                     <svg class="nav-icon"><use href="#i-plus"></use></svg>
                     <span>离线补录</span>
@@ -129,28 +141,28 @@
                   </a>
                 </li>
                 <li><hr class="dropdown-divider" /></li>
-                <li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="detect">
                     <svg class="nav-icon"><use href="#i-wifi"></use></svg>
                     <span>提交检测（CF / QOJ）</span>
                     <span class="sync-dot" id="syncDot"></span>
                   </button>
                 </li>
-                <li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="settings">
                     <svg class="nav-icon"><use href="#i-gear"></use></svg>
                     <span>设置</span>
                     <kbd>S</kbd>
                   </button>
                 </li>
-                <li><hr class="dropdown-divider" /></li>
-                <li>
+                <li data-admin-only hidden><hr class="dropdown-divider" /></li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="import">
                     <svg class="nav-icon"><use href="#i-upload"></use></svg>
                     <span>导入榜单…</span>
                   </button>
                 </li>
-                <li>
+                <li data-admin-only hidden>
                   <button class="dropdown-item" type="button" data-action="export">
                     <svg class="nav-icon"><use href="#i-download"></use></svg>
                     <span>导出比赛记录</span>
@@ -167,6 +179,9 @@
           </ul>
 
           <ul class="navbar-nav navbar-status">
+            <li class="nav-item">
+              <span class="room-pill" id="roomPill" hidden></span>
+            </li>
             <li class="nav-item">
               <button
                 type="button"
@@ -210,6 +225,8 @@
       aria-valuemax="18000"
       aria-valuenow="0"
       title="拖动可回看 / 快进"
+      data-admin-only
+      hidden
     >
       <div class="progress-freeze" id="freezeZone"></div>
       <div class="progress-bar" id="timelineFill"></div>
@@ -348,6 +365,123 @@
         </div>
         <div class="welcome-note">提交记录、时钟和设置会写入本机 <code>data/</code> 目录。</div>
       </div>
+    </div>
+
+    <!-- --------------------------------------------------------- role gateway -->
+    <div class="role-screen" id="roleGate" hidden>
+      <div class="role-card">
+        <div class="role-head">
+          <span class="welcome-brand">DOMjudge</span>
+          <span class="badge bg-secondary">多队伍 VP</span>
+        </div>
+        <h1>你要以什么身份进入？</h1>
+        <p class="role-lead">
+          一台机器开服务器，其他机器当选手端；所有人共用同一条比赛时间线，各自跟自己的队伍。
+        </p>
+        <div class="role-options">
+          <button type="button" class="role-option" data-role="admin">
+            <span class="role-icon">A</span>
+            <span class="role-copy">
+              <strong>管理员 · 服务器端</strong>
+              <small>导入榜单、选择本场提交平台（QOJ / Codeforces）、控制计时、管理所有队伍。</small>
+            </span>
+          </button>
+          <button type="button" class="role-option" data-role="player">
+            <span class="role-icon">P</span>
+            <span class="role-copy">
+              <strong>选手 · 客户端</strong>
+              <small>填写房间码、队名、机构、队员与 QOJ 用户名 / 登录凭证，之后只跟自己的队伍。</small>
+            </span>
+          </button>
+        </div>
+        <div class="role-foot">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="roleAdminKeyToggle">
+            远程管理员登录
+          </button>
+          <span class="text-muted small">本机访问默认就是管理员，无需密钥。</span>
+        </div>
+        <div class="role-admin-key" id="roleAdminKeyBox" hidden>
+          <input
+            id="roleAdminKey"
+            class="form-control form-control-sm"
+            placeholder="管理密钥（显示在服务器端“比赛管理”里）"
+            autocomplete="off"
+          />
+          <button type="button" class="btn btn-primary btn-sm" id="roleAdminKeySubmit">进入</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="role-screen" id="joinGate" hidden>
+      <form class="role-card join-card" id="joinForm" novalidate>
+        <div class="role-head">
+          <span class="welcome-brand">DOMjudge</span>
+          <span class="badge bg-secondary">选手登录</span>
+        </div>
+        <h1>加入这场比赛</h1>
+        <p class="role-lead">
+          房间码在服务器端顶部“比赛管理”里；QOJ 登录凭证只保存在服务器本机，用来代你提交与同步评测。
+        </p>
+        <div class="join-grid">
+          <label class="form-field span-2">
+            <span>房间码</span>
+            <input id="joinCode" class="form-control" maxlength="8" placeholder="例如 7KQ2M9" autocomplete="off" required />
+          </label>
+          <label class="form-field">
+            <span>队名</span>
+            <input id="joinTeamName" class="form-control" maxlength="60" placeholder="例如 NJUPT_摸鱼队" required />
+          </label>
+          <label class="form-field">
+            <span>学校 / 机构</span>
+            <input id="joinOrg" class="form-control" maxlength="120" placeholder="例如 南京邮电大学" />
+          </label>
+          <label class="form-field span-2">
+            <span>队员 <small>逗号分隔，可留空</small></span>
+            <input id="joinMembers" class="form-control" maxlength="300" placeholder="张三, 李四, 王五" />
+          </label>
+          <label class="form-field">
+            <span>QOJ 用户名</span>
+            <input id="joinQojUsername" class="form-control" maxlength="100" placeholder="例如 qingyu" autocomplete="off" />
+          </label>
+          <label class="form-field">
+            <span>QOJ 用户 ID <small>可留空</small></span>
+            <input id="joinQojUserId" class="form-control" maxlength="40" placeholder="自动识别" autocomplete="off" />
+          </label>
+          <label class="form-field span-2">
+            <span>QOJ 登录凭证（Cookie / Copy as cURL）</span>
+            <textarea
+              id="joinQojCookie"
+              class="form-control"
+              rows="3"
+              spellcheck="false"
+              placeholder="粘贴 __Host-UOJSESSID=... 或浏览器 F12 → Network → Copy as cURL"
+            ></textarea>
+          </label>
+          <label class="form-field span-2" id="joinCfFields" hidden>
+            <span>Codeforces Handle <small>本场由管理员选择 CF 提交时填写</small></span>
+            <input id="joinCfHandles" class="form-control" maxlength="300" placeholder="例如 tourist" autocomplete="off" />
+          </label>
+          <label class="form-field span-2" id="joinCfCookieField" hidden>
+            <span>Codeforces 登录 Cookie / Copy as cURL <small>CF 交题必填，会自动识别 handles</small></span>
+            <textarea
+              id="joinCfCookie"
+              class="form-control"
+              rows="3"
+              spellcheck="false"
+              placeholder="粘贴 codeforces.com 的 Cookie，或 F12 → Network → Copy as cURL"
+            ></textarea>
+          </label>
+        </div>
+        <label class="switch-row">
+          <input type="checkbox" id="joinSyncQoj" checked />
+          <span>自动同步 QOJ 提交检测状态（用你的 Cookie 定时读取评测结果）</span>
+        </label>
+        <p class="join-hint" id="joinHint"></p>
+        <div class="inline-row join-actions">
+          <button type="submit" class="btn btn-primary" id="joinSubmitBtn">加入比赛</button>
+          <button type="button" class="btn btn-outline-secondary" id="joinBack">返回身份选择</button>
+        </div>
+      </form>
     </div>
 
     <!-- -------------------------------------------------------------- dialogs -->
@@ -768,6 +902,7 @@
               <svg class="nav-icon"><use href="#i-gear"></use></svg>平台凭据
             </button>
           </div>
+          <p class="text-muted small submit-platform-note" id="submitPlatformNote" hidden></p>
 
           <div class="submit-quick-config" id="submitQuickConfig" hidden>
             <div class="submit-quick-head">
@@ -866,6 +1001,12 @@
           <div class="form-label">题目</div>
           <div class="problem-picker" id="manualProblems"></div>
           <p class="form-help" id="manualProblemHint">选择一道题</p>
+
+          <div class="form-field" id="manualTargetWrap" hidden>
+            <label class="form-label" for="manualTarget">记到哪支队伍</label>
+            <select id="manualTarget" class="form-control"></select>
+            <p class="form-help">多队伍模式下，补录会记到选中的队伍。</p>
+          </div>
 
           <div class="form-grid two">
             <div>
@@ -987,6 +1128,164 @@
         </div>
         <div class="dialog-body" id="teamDetailBody"></div>
       </div>
+    </dialog>
+
+    <dialog class="app-dialog wide" id="roomDialog">
+      <div class="dialog-card">
+        <div class="dialog-header">
+          <h5 class="dialog-title">
+            <svg class="nav-icon"><use href="#i-users"></use></svg>
+            比赛管理
+          </h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <div class="room-hero">
+            <div class="room-hero-item">
+              <span>房间码</span>
+              <strong id="roomCodeValue">—</strong>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCopyRoomCode">复制</button>
+            </div>
+            <div class="room-hero-item">
+              <span>管理密钥</span>
+              <strong id="roomAdminKeyValue">—</strong>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCopyAdminKey">复制</button>
+            </div>
+            <div class="room-hero-item">
+              <span>选手端地址</span>
+              <strong id="roomServerHint">—</strong>
+            </div>
+          </div>
+
+          <fieldset class="radio-cards">
+            <legend>本场比赛的提交与检测平台（管理员决定，选手端跟随）</legend>
+            <label class="radio-card">
+              <input type="radio" name="roomPlatform" value="qoj" id="roomPlatformQoj" />
+              <span>
+                <strong>QOJ</strong>
+                <small>每位选手用自己的 QOJ 用户名与 Cookie 交题、同步评测；同一场比赛可以多队同时进行。</small>
+              </span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="roomPlatform" value="cf" id="roomPlatformCf" />
+              <span>
+                <strong>Codeforces</strong>
+                <small>以 CF 比赛链接为准，按各队填写的 Handle 归集提交；选手端不需要切换平台。</small>
+              </span>
+            </label>
+          </fieldset>
+
+          <div class="inline-row room-tools">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRoomRegenCode">换房间码</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRoomRegenKey">换管理密钥</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnRoomSyncAll">
+              <svg class="nav-icon"><use href="#i-refresh"></use></svg>同步所有队伍
+            </button>
+            <span class="text-muted small" id="roomHint"></span>
+          </div>
+
+          <h6 class="room-team-title">已加入的队伍 <span class="badge bg-secondary" id="roomTeamCount">0</span></h6>
+          <table class="table subs-table room-team-table">
+            <thead>
+              <tr>
+                <th>队伍</th>
+                <th>平台账号</th>
+                <th>提交</th>
+                <th>同步状态</th>
+                <th style="width: 8em"></th>
+              </tr>
+            </thead>
+            <tbody id="roomTeamList"></tbody>
+          </table>
+          <p class="nodata" id="roomTeamEmpty">还没有选手加入。把服务器地址和房间码发给大家，选手打开网页选“选手 · 客户端”即可。</p>
+        </div>
+        <div class="dialog-footer">
+          <span class="text-muted small">本机访问即管理员；其他电脑选“远程管理员登录”并填上面的管理密钥。</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-close-dialog>关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog" id="playerDialog">
+      <form id="playerForm" class="dialog-card" novalidate>
+        <div class="dialog-header">
+          <h5 class="dialog-title">
+            <svg class="nav-icon"><use href="#i-users"></use></svg>
+            我的队伍
+          </h5>
+          <button type="button" class="btn-close" data-close-dialog aria-label="关闭">
+            <svg class="nav-icon"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <div class="callout" id="playerSyncState">
+            <svg class="nav-icon"><use href="#i-wifi"></use></svg>
+            <span>正在读取同步状态…</span>
+          </div>
+          <div class="form-grid">
+            <label class="form-field span-2">
+              <span>队名</span>
+              <input id="playerTeamName" class="form-control" maxlength="60" />
+            </label>
+            <label class="form-field span-2">
+              <span>学校 / 机构</span>
+              <input id="playerOrg" class="form-control" maxlength="120" />
+            </label>
+            <label class="form-field span-2">
+              <span>队员 <small>逗号分隔</small></span>
+              <input id="playerMembers" class="form-control" maxlength="300" />
+            </label>
+            <label class="form-field">
+              <span>QOJ 用户名</span>
+              <input id="playerQojUsername" class="form-control" maxlength="100" autocomplete="off" />
+            </label>
+            <label class="form-field">
+              <span>QOJ 用户 ID <small>可留空</small></span>
+              <input id="playerQojUserId" class="form-control" maxlength="40" autocomplete="off" />
+            </label>
+            <label class="form-field span-2">
+              <span>QOJ 登录凭证 <small>留空表示不修改</small></span>
+              <textarea
+                id="playerQojCookie"
+                class="form-control"
+                rows="3"
+                spellcheck="false"
+                placeholder="粘贴新的 __Host-UOJSESSID=... 或 Copy as cURL；留空保持不变"
+              ></textarea>
+            </label>
+            <label class="form-field span-2" id="playerCfFields" hidden>
+              <span>Codeforces Handle <small>逗号分隔可填多个</small></span>
+              <input id="playerCfHandles" class="form-control" maxlength="300" autocomplete="off" />
+            </label>
+            <label class="form-field span-2" id="playerCfCookieField" hidden>
+              <span>Codeforces 登录 Cookie <small>留空表示不修改</small></span>
+              <textarea
+                id="playerCfCookie"
+                class="form-control"
+                rows="3"
+                spellcheck="false"
+                placeholder="粘贴 codeforces.com 的 Cookie 或 Copy as cURL；留空保持不变"
+              ></textarea>
+            </label>
+          </div>
+          <label class="switch-row">
+            <input type="checkbox" id="playerSyncEnabled" />
+            <span>自动同步 QOJ 提交检测状态</span>
+          </label>
+          <p class="text-muted small" id="playerHint"></p>
+        </div>
+        <div class="dialog-footer">
+          <button type="button" class="btn btn-outline-danger btn-sm" id="btnPlayerLeave">退出比赛</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnPlayerSync">
+            <svg class="nav-icon"><use href="#i-refresh"></use></svg>立即同步
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btnPlayerSave">保存队伍信息</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog class="app-dialog confirm" id="confirmDialog">
