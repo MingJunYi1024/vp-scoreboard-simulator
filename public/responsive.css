@@ -1,0 +1,564 @@
+/* ==========================================================================
+   响应式适配层 + 全屏悬浮按钮
+   --------------------------------------------------------------------------
+   原则：桌面端（> 1024px）的排版一条规则都不碰——所有布局调整都写在
+   media query 里；本文件只在 style.css / bigscreen.css 之后追加。
+
+   覆盖设备：Android（Chrome / 各家浏览器）、HarmonyOS、iOS / iPadOS
+   （Safari、Chrome）、平板横竖屏。
+   ========================================================================== */
+
+/* ------------------------------------------------------------- 全屏按钮 --- */
+/* 半透明悬浮胶囊，所有平台、所有页面都有；不拦截页面滚动，只占右下角 44px。 */
+
+.fs-toggle {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 2200;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  background: rgba(10, 16, 24, 0.52);
+  color: #fff;
+  opacity: 0.55;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.fs-toggle:hover,
+.fs-toggle:focus-visible {
+  opacity: 0.95;
+  transform: translateY(-1px);
+  background: rgba(10, 16, 24, 0.78);
+}
+
+.fs-toggle:active {
+  transform: scale(0.94);
+}
+
+.fs-toggle svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+.fs-toggle .fs-icon-exit {
+  display: none;
+}
+
+.fs-toggle.is-on .fs-icon-enter {
+  display: none;
+}
+
+.fs-toggle.is-on .fs-icon-exit {
+  display: block;
+}
+
+/* iPhone Safari 不支持 Element 全屏：退化成「隐藏页面外壳」的伪全屏 */
+html.fs-fake,
+html.fs-fake body {
+  overflow: hidden !important;
+  height: 100%;
+}
+
+html.fs-fake .navbar,
+html.fs-fake .progress-contest {
+  display: none !important;
+}
+
+html.fs-fake body {
+  padding-top: 0.5rem;
+}
+
+/* 伪全屏下给个一次性提示 */
+.fs-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  z-index: 2300;
+  max-width: 82vw;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(10, 16, 24, 0.82);
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+  transform: translate(-50%, 8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.fs-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* --------------------------------------------------- 大屏榜：全屏适配 --- */
+/* iOS / HarmonyOS / Android 的浏览器地址栏会吃掉 100vh，导致最后一行被裁掉；
+   优先用 dvh，再由 JS 写入 visualViewport 高度兜底。 */
+
+.bs-app {
+  height: 100vh;
+  height: 100dvh;
+  height: var(--bs-app-h, 100dvh);
+}
+
+/* 提示条右移，给右下角的全屏按钮让位 */
+.bs-hint {
+  right: 72px;
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 1280px) {
+  :root {
+    --bs-col-rank: 58px;
+    --bs-col-team: minmax(200px, 3.4fr);
+    --bs-col-solved: 70px;
+    --bs-col-penalty: 78px;
+  }
+
+  .bs-app {
+    padding: 10px 14px 8px;
+  }
+
+  /* 提示条压在最后一行上，给个底衬才看得清 */
+  .bs-hint {
+    padding: 3px 10px;
+    border-radius: 8px;
+    background: rgba(8, 13, 20, 0.78);
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --bs-col-rank: 50px;
+    /* 队伍列不能被题目列挤没：至少 240px，否则队名只剩「123 Mec…」 */
+    --bs-col-team: minmax(240px, 4fr);
+    --bs-col-solved: 54px;
+    --bs-col-penalty: 62px;
+  }
+
+  .bs-app {
+    padding: 8px 10px 6px;
+    gap: 6px;
+  }
+
+  .bs-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    gap: 10px;
+  }
+
+  .bs-brand {
+    flex: 1 1 100%;
+  }
+
+  .bs-title {
+    font-size: 15px;
+  }
+
+  .bs-sub {
+    display: none;
+  }
+
+  .bs-clock-main {
+    font-size: 20px;
+  }
+
+  .bs-clock-sub {
+    font-size: 10px;
+  }
+
+  .bs-pager {
+    min-width: 0;
+    padding: 4px 9px;
+  }
+
+  .bs-page-range {
+    font-size: 14px;
+  }
+
+  .bs-page-meta {
+    font-size: 10px;
+  }
+
+  .bs-badges {
+    margin-top: 2px;
+    gap: 4px;
+  }
+
+  .bs-badge {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+
+  .bs-config-toggle {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+
+  .bs-head {
+    height: 34px;
+    font-size: 10px;
+  }
+
+  .bs-hcell.prob b {
+    font-size: 13px;
+  }
+
+  .bs-hcell.prob i {
+    display: none;
+  }
+
+  .bs-org {
+    display: none;
+  }
+
+  .bs-team {
+    padding-left: 8px;
+    padding-right: 28px;
+    gap: 6px;
+  }
+
+  /* 行高按屏高算，平板上字号被放大，队名会被截得太狠，这里单独收一档 */
+  .bs-name {
+    font-size: 0.72em;
+  }
+
+  /* 题目列只有 30 多像素，按行高算出来的字号会顶出格子，收一档 */
+  .bs-cell {
+    overflow: hidden;
+  }
+
+  .bs-cell b {
+    font-size: calc(var(--bs-row-h) * 0.3);
+  }
+
+  .bs-cell i {
+    font-size: calc(var(--bs-row-h) * 0.22);
+  }
+
+  .bs-rise {
+    right: 4px;
+    padding: 0 4px;
+  }
+
+  /* 键盘快捷键提示在平板/手机上既用不上、又会压住最后一行数据 */
+  .bs-hint {
+    display: none;
+  }
+
+  /* 设置面板在窄屏改成贴底的抽屉，避免超出屏幕 */
+  .bs-config {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 72vh;
+    overflow: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .bs-app {
+    padding: 6px 6px calc(4px + env(safe-area-inset-bottom));
+  }
+
+  /* 手机上 12 道题塞不下，改为整块榜单横向滚动，题号列不再被压成一条线 */
+  .bs-board {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .bs-head,
+  .bs-viewport {
+    min-width: 720px;
+  }
+
+
+  :root {
+    --bs-col-team: minmax(180px, 3fr);
+  }
+
+  .bs-name {
+    font-size: 0.8em;
+  }
+}
+
+/* --------------------------------------------- 主页排行榜：手机 / 平板 --- */
+/* 手机端原本把 12 个题目列硬挤进 390px，队伍列被挤成 0 宽，队名完全看不见。
+   这里给各列定死可读宽度，超出部分在 .sb-scroll 里横向滚动，
+   并让「名次 + 队伍」两列粘在左侧，滚动看题目时队名始终可见。 */
+
+@media (max-width: 1024px) {
+  /* 注意：table-layout 只在表格宽度是确定值时才生效（width:auto 会退回内容自适应），
+     所以这里用 width:100% + min-width（按题数算出「所有列的总宽」）：
+     题多的时候表格比屏幕宽，由外层 .sb-scroll 或页面横向滚动承接。 */
+  #scoreboard.desktop-scoreboard {
+    table-layout: fixed;
+    width: 100%;
+    min-width: calc(18rem + var(--sb-probs, 12) * 2.4rem);
+  }
+
+  #scoreboard.sb-has-medal.desktop-scoreboard {
+    min-width: calc(20.2rem + var(--sb-probs, 12) * 2.4rem);
+  }
+
+  #scoremedal {
+    width: 2.2rem;
+  }
+
+  #scorerank {
+    width: 2rem;
+  }
+
+  #scoreteamname {
+    width: 9rem;
+  }
+
+  #scoresolv,
+  #scoretotal {
+    width: 2.4rem;
+  }
+
+  #scoreboard .scoreprob {
+    width: 2.4rem;
+  }
+
+  #scoreboard td div {
+    width: 100%;
+  }
+
+  /* 单元格自带 4.2em 的 min-width，会把定死的题目列重新撑开 */
+  #scoreboard td.score_cell {
+    min-width: 0;
+    padding: 0;
+  }
+
+  /* 粘性列：需要不透明底色，否则滚动时下面的题目格子会透出来 */
+  #scoreboard .scorepl,
+  #scoreboard .scoretn {
+    position: -webkit-sticky;
+    position: sticky;
+    z-index: 2;
+    background: var(--bg);
+  }
+
+  #scoreboard .scorepl {
+    left: 0;
+  }
+
+  #scoreboard .scoretn {
+    left: 2.2rem;
+    text-align: left;
+    box-shadow: 1px 0 0 0 var(--border);
+  }
+
+  #scoreboard.sb-has-medal .medal-cell {
+    position: -webkit-sticky;
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--bg);
+  }
+
+  #scoreboard.sb-has-medal .scorepl {
+    left: 2.2rem;
+  }
+
+  #scoreboard.sb-has-medal .scoretn {
+    left: 4.4rem;
+  }
+
+  #scoreboard tr.scorethisisme .scorepl,
+  #scoreboard tr.scorethisisme .scoretn,
+  #scoreboard tr.scorethisisme .medal-cell {
+    background: var(--own-bg);
+  }
+
+
+}
+
+@media (max-width: 640px) {
+  body {
+    padding-bottom: 2.5em;
+  }
+
+  .container-fluid {
+    padding-left: max(0.55rem, env(safe-area-inset-left));
+    padding-right: max(0.55rem, env(safe-area-inset-right));
+  }
+
+  /* 工具条：搜索框独占一行，按钮换行，不再被挤出屏幕 */
+  .board-tools {
+    gap: 0.5rem;
+    margin: 0.6rem 0 0.5rem;
+  }
+
+  .board-tools-left {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .board-tools-right {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .board-tools-right .input-icon {
+    flex: 1 1 100%;
+  }
+
+  .input-icon .form-control {
+    width: 100%;
+  }
+
+  .board-tools-right .btn {
+    flex: 1 1 auto;
+    white-space: nowrap;
+  }
+
+  /* 手机上把横向滚动交给容器（页面本身不横向溢出，避免移动端整页缩放） */
+  .sb-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* 容器成了滚动上下文后，表头的 top 偏移会相对容器生效（表头会压到第一行），
+     手机上直接让表头跟随表格滚动 */
+  #scoreboard .scoreheader th {
+    position: static;
+  }
+
+  /* 更紧凑的排行榜列宽，一屏能看到队名 + 题目开头 */
+  #scoreboard.desktop-scoreboard {
+    min-width: calc(15rem + var(--sb-probs, 12) * 2.15rem);
+  }
+
+  #scoreboard.sb-has-medal.desktop-scoreboard {
+    min-width: calc(17.2rem + var(--sb-probs, 12) * 2.15rem);
+  }
+
+  #scorerank {
+    width: 1.9rem;
+  }
+
+  #scoreteamname {
+    width: 8.2rem;
+  }
+
+  #scoresolv,
+  #scoretotal {
+    width: 2.45rem;
+  }
+
+  #scoreboard .scoreprob {
+    width: 2.15rem;
+  }
+
+  #scoreboard .scoretn {
+    left: 1.9rem;
+  }
+
+  /* 3 位罚时 + “2 tries” 在 34px 的格子里放不下，收一档字号并裁掉溢出 */
+  #scoreboard td.score_cell a {
+    padding: 1px 0;
+  }
+
+  #scoreboard td.score_cell div {
+    font-size: 0.8rem;
+    line-height: 1.2;
+    overflow: hidden;
+  }
+
+  #scoreboard.sb-has-medal .scorepl {
+    left: 1.9rem;
+  }
+
+  #scoreboard.sb-has-medal .scoretn {
+    left: 3.8rem;
+  }
+
+  #scoreboard tr {
+    height: 38px;
+  }
+
+  #scoreboard .scoretn a {
+    padding: 0;
+  }
+
+  #scoreboard .scoretn .forceWidth {
+    font-size: 0.86rem;
+    line-height: 1.15;
+  }
+
+  #scoreboard .scoretn .univ {
+    display: none;
+  }
+
+  .legends {
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+
+  .legends .scorelegend {
+    max-width: 100%;
+  }
+
+  .contest-card .contest-name {
+    font-size: 1rem;
+  }
+
+  /* 弹窗类（交题 / 设置 / 检测）在手机上占满宽度 */
+  .modal-dialog,
+  .dialog,
+  [role="dialog"] {
+    max-width: calc(100vw - 1rem) !important;
+    margin: 0.5rem auto !important;
+  }
+}
+
+/* --------------------------------------------------------------- 平板 --- */
+/* 平板竖屏 768–1024：排行榜刚好铺满，不出现横向滚动条 */
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  #scoreteamname {
+    width: 9.5rem;
+  }
+
+  #scoreboard .scoreprob {
+    width: 2.45rem;
+  }
+}
+
+/* ------------------------------------------------- 触摸设备的小优化 --- */
+@media (hover: none) and (pointer: coarse) {
+  /* 移动端没有 hover 提示，加大可点区域，避免误触 */
+  .fs-toggle {
+    width: 46px;
+    height: 46px;
+  }
+
+  #scoreboard .score_cell a {
+    min-height: 30px;
+  }
+}
