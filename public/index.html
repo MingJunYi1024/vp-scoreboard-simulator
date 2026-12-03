@@ -420,7 +420,7 @@
         </div>
         <h1>加入这场比赛</h1>
         <p class="role-lead">
-          房间码在服务器端顶部“比赛管理”里；QOJ 登录凭证只保存在服务器本机，用来代你提交与同步评测。
+          房间码在服务器端顶部“比赛管理”里；团队 ID 加入后不可修改，命令行交题用它指定队伍。QOJ 登录凭证只保存在服务器本机，用来代你提交与同步评测。
         </p>
         <div class="join-grid">
           <label class="form-field span-2">
@@ -432,6 +432,17 @@
             <input id="joinTeamName" class="form-control" maxlength="60" placeholder="例如 NJUPT_摸鱼队" required />
           </label>
           <label class="form-field">
+            <span>团队 ID <small>加入后不可修改</small></span>
+            <input
+              id="joinTeamId"
+              class="form-control"
+              maxlength="24"
+              placeholder="例如 team01"
+              autocomplete="off"
+              required
+            />
+          </label>
+          <label class="form-field span-2">
             <span>学校 / 机构</span>
             <input id="joinOrg" class="form-control" maxlength="120" placeholder="例如 南京邮电大学" />
           </label>
@@ -495,10 +506,7 @@
         </div>
         <div class="dialog-body settings-shell">
           <nav class="settings-tabs" aria-label="设置分类">
-            <button type="button" class="settings-tab active" data-tab="team">
-              <svg class="nav-icon"><use href="#i-users"></use></svg>队伍
-            </button>
-            <button type="button" class="settings-tab" data-tab="sim">
+            <button type="button" class="settings-tab active" data-tab="sim">
               <svg class="nav-icon"><use href="#i-clock"></use></svg>模拟
             </button>
             <button type="button" class="settings-tab" data-tab="medals">
@@ -512,28 +520,7 @@
             </button>
           </nav>
           <div class="settings-content">
-            <section class="settings-pane active" data-pane="team">
-              <h6>你的 VP 队伍</h6>
-              <p class="text-muted small">
-                这些信息只影响榜单里你的那一行（DOMjudge 中对应 “my team” 高亮行），不会上传到任何服务器。
-              </p>
-              <div class="form-grid">
-                <label class="form-field span-2">
-                  <span>队伍名称</span>
-                  <input id="setTeamName" class="form-control" maxlength="80" placeholder="例如：NJUPT_摸鱼队" />
-                </label>
-                <label class="form-field span-2">
-                  <span>学校 / 组织</span>
-                  <input id="setTeamOrg" class="form-control" maxlength="120" placeholder="例如：南京邮电大学" />
-                </label>
-                <label class="form-field span-2">
-                  <span>队员 <small>用逗号分隔，可留空</small></span>
-                  <input id="setTeamMembers" class="form-control" maxlength="300" placeholder="张三, 李四, 王五" />
-                </label>
-              </div>
-            </section>
-
-            <section class="settings-pane" data-pane="sim" hidden>
+            <section class="settings-pane active" data-pane="sim">
               <h6>榜单模式、封榜与同步</h6>
               <p class="text-muted small">
                 可在经典 ICPC / XCPC 固定列榜单与 2026 CCPC 测试新榜单模式之间随时切换，切换后立即重算显示。
@@ -1226,6 +1213,10 @@
             <span>正在读取同步状态…</span>
           </div>
           <div class="form-grid">
+            <label class="form-field span-2">
+              <span>团队 ID <small>加入后不可修改，命令行交题用 <code>-t</code> 指定</small></span>
+              <input id="playerTeamId" class="form-control" readonly />
+            </label>
             <label class="form-field span-2">
               <span>队名</span>
               <input id="playerTeamName" class="form-control" maxlength="60" />

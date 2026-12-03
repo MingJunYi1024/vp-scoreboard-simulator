@@ -123,6 +123,7 @@ const refs = {
   joinForm: $("#joinForm"),
   joinCode: $("#joinCode"),
   joinTeamName: $("#joinTeamName"),
+  joinTeamId: $("#joinTeamId"),
   joinOrg: $("#joinOrg"),
   joinMembers: $("#joinMembers"),
   joinQojUsername: $("#joinQojUsername"),
@@ -162,6 +163,7 @@ const refs = {
   playerForm: $("#playerForm"),
   playerSyncState: $("#playerSyncState"),
   playerTeamName: $("#playerTeamName"),
+  playerTeamId: $("#playerTeamId"),
   playerOrg: $("#playerOrg"),
   playerMembers: $("#playerMembers"),
   playerQojUsername: $("#playerQojUsername"),
@@ -1068,12 +1070,25 @@ async function joinRoom(event) {
     refs.joinTeamName.focus();
     return;
   }
+  const teamId = refs.joinTeamId?.value.trim() || "";
+  if (!teamId) {
+    refs.joinHint.textContent = "请设置团队 ID（加入后不能修改）。";
+    refs.joinTeamId?.focus();
+    return;
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,23}$/.test(teamId)) {
+    refs.joinHint.textContent =
+      "团队 ID 只能包含字母、数字、下划线和短横线，长度 2–24，且以字母或数字开头。";
+    refs.joinTeamId?.focus();
+    return;
+  }
   refs.joinSubmitBtn.disabled = true;
   refs.joinHint.textContent = "正在加入…";
   try {
     const platform = S.joinPlatform || "qoj";
     const res = await postJson("/api/room/join", {
       code,
+      teamId,
       name: refs.joinTeamName.value.trim(),
       organization: refs.joinOrg.value.trim(),
       members: refs.joinMembers.value,
@@ -1093,7 +1108,13 @@ async function joinRoom(event) {
     await loadState({ silent: true });
     hideRoleGates();
     resumeBoot();
-    toast(`已加入：${res.participant?.name || refs.joinTeamName.value.trim()}`, "ok", "选手登录成功");
+    toast(
+      `已加入：${res.participant?.name || refs.joinTeamName.value.trim()}（团队 ID：${
+        res.participant?.id || teamId
+      }）`,
+      "ok",
+      "选手登录成功",
+    );
   } catch (error) {
     refs.joinHint.textContent = error.message;
   } finally {
@@ -1159,7 +1180,13 @@ function updateHeaderInfo() {
 function updateModeAndMeta(board) {
   if (!S.ranklist) return;
   const isCcpc = (board?.scoreboardMode || S.settings?.scoreboardMode) === "ccpc";
-  const ownTeamCount = S.multiTeam ? Math.max(1, S.participants.length) : 1;
+  const ownTeamCount = Array.isArray(board?.ownRows)
+    ? board.ownRows.length
+    : Array.isArray(board?.rows)
+      ? board.rows.filter((row) => row.isOwn).length
+      : S.multiTeam
+        ? S.participants.length
+        : 0;
   const baseMeta = `${S.ranklist.teams.length + ownTeamCount} teams · ${
     S.ranklist.problems.length
   } problems · ${S.ranklist.sourceName || "本地榜单"}`;
@@ -1676,6 +1703,9 @@ function refreshBoard(force = false) {
     ownTeam: S.settings?.team || S.team || { name: "我的 VP 队" },
     participants: S.multiTeam ? S.participants : [],
     viewerId: S.viewer?.participantId || null,
+    // 房间模式下「本场队伍」全部来自已加入的 participants；
+    // 管理员端不再显示旧的单队默认行（session.team 遗留）。
+    includeLegacyTeam: false,
     medals: S.settings?.medals || {},
   });
   S.board = board;
@@ -1978,10 +2008,6 @@ function activateSettingsTab(tab) {
 
 function fillSettingsForm() {
   if (!refs.settingsForm || !S.settings) return;
-  const team = S.team || S.settings.team || {};
-  $("#setTeamName").value = team.name || "";
-  $("#setTeamOrg").value = team.organization || "";
-  $("#setTeamMembers").value = Array.isArray(team.members) ? team.members.join(", ") : "";
   const sbMode = S.settings.scoreboardMode === "ccpc" ? "ccpc" : "icpc";
   $("#setModeIcpc").checked = sbMode === "icpc";
   $("#setModeCcpc").checked = sbMode === "ccpc";
@@ -2148,11 +2174,6 @@ function updateCcpcPreview() {
 
 function collectSettings() {
   return {
-    team: {
-      name: $("#setTeamName").value.trim(),
-      organization: $("#setTeamOrg").value.trim(),
-      members: $("#setTeamMembers").value,
-    },
     scoreboardMode: $("#setModeCcpc").checked ? "ccpc" : "icpc",
     ccpc: readCcpcDraft(),
     freezeMode: $("#setFreezeAll").checked
@@ -3106,6 +3127,11 @@ function openTeamDetail(teamId) {
         <p>${escapeHtml(row.organization || "个人 / 无单位")}${medalText}${
           row.isOwn ? (row.isMe ? " · 我的队伍" : " · 本场队伍") : ""
         }</p>
+        ${
+          row.participantId
+            ? `<p><span class="text-muted small">团队 ID</span> <code>${escapeHtml(row.participantId)}</code></p>`
+            : ""
+        }
       </div>
       <div class="detail-stats">
         <div><strong>${row.rank}</strong><span>rank</span></div>
@@ -3369,7 +3395,7 @@ function renderRoomTeams() {
       return `<tr data-participant-row="${escapeAttr(p.id)}">
         <td class="team-cell">
           <strong>${escapeHtml(p.name)}${p.online ? ' <span class="badge bg-success">在线</span>' : ""}</strong>
-          <small>${escapeHtml(memberText)}</small>
+          <small><code>${escapeHtml(p.id)}</code> · ${escapeHtml(memberText)}</small>
         </td>
         <td>${accountText}</td>
         <td>${p.submissionCount || 0}</td>
@@ -3566,6 +3592,7 @@ function renderPlayerSyncState(me) {
 function fillPlayerForm() {
   const me = myParticipant();
   if (!me || !refs.playerForm) return;
+  if (refs.playerTeamId) refs.playerTeamId.value = me.id || "";
   refs.playerTeamName.value = me.name || "";
   refs.playerOrg.value = me.organization || "";
   refs.playerMembers.value = (me.members || []).join(", ");
@@ -3827,7 +3854,7 @@ function bindEvents() {
       case "settings":
         if (!S.ranklist) return toast("请先导入榜单。", "warn");
         fillSettingsForm();
-        activateSettingsTab("team");
+        activateSettingsTab("sim");
         openDialog(refs.settingsDialog);
         break;
       case "settings-sim":
@@ -4111,7 +4138,7 @@ function bindEvents() {
     } else if (event.key.toLowerCase() === "s") {
       if (S.ranklist) {
         fillSettingsForm();
-        activateSettingsTab("team");
+        activateSettingsTab("sim");
         openDialog(refs.settingsDialog);
       }
     } else if (event.key.toLowerCase() === "l") {

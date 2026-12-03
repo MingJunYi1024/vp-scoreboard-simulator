@@ -308,7 +308,7 @@ async function resolveTeam(serverBase, wanted) {
   const teams = Array.isArray(state.participants) ? state.participants : [];
   if (!teams.length) return null;
   const key = String(wanted || "").trim().toLowerCase();
-  const byId = teams.find((t) => t.id === wanted);
+  const byId = teams.find((t) => String(t.id).toLowerCase() === String(wanted || "").toLowerCase());
   const byName = teams.filter((t) => String(t.name || "").toLowerCase() === key);
   if (byId) return byId;
   if (byName.length === 1) return byName[0];

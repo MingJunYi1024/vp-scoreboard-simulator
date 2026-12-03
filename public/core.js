@@ -608,6 +608,7 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
     ? options.participants.filter((p) => p && p.id)
     : [];
   const viewerId = options.viewerId || options.participantId || null;
+  const includeLegacyTeam = options.includeLegacyTeam !== false;
   const ownBaseList = [];
   if (participants.length > 0) {
     participants.forEach((participant, index) => {
@@ -624,7 +625,7 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
         isOwn: true,
       });
     });
-  } else {
+  } else if (includeLegacyTeam) {
     ownBaseList.push({
       id: "__me__",
       participantId: null,

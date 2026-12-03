@@ -1034,6 +1034,7 @@ async function handleApi(req, res, pathname, parsedUrl) {
       throw new Error("房间码不正确，请向管理员确认服务器地址栏里的房间码。");
     }
     const participant = store.addParticipant({
+      teamId: body.teamId ?? body.id,
       name: body.name ?? body.teamName,
       organization: body.organization,
       members: body.members,
