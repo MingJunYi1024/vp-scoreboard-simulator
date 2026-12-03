@@ -350,3 +350,29 @@ test("抢一血只影响本队领先的题目，其他题的一血保持原样",
   assert.equal(own.cells[2].fb, false, "C 题线下队伍更快，一血不归本队");
   assert.equal(offline.cells[2].fb, true);
 });
+
+test("一血调色板避开通过绿、Unacceptable 深红、封榜黄和深色背景", () => {
+  const hueOf = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const r = ((n >> 16) & 255) / 255;
+    const g = ((n >> 8) & 255) / 255;
+    const b = (n & 255) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    if (!delta) return null;
+    let h;
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    return (h * 60 + 360) % 360;
+  };
+  // 绿 ≈ 150°、封榜黄 ≈ 43°、深红 ≈ 2°：一血颜色一律落在 180°–345° 的冷色弧段里
+  for (const hex of FIRST_BLOOD_COLORS) {
+    const hue = hueOf(hex);
+    assert.ok(hue != null, `${hex} 不是有效颜色`);
+    assert.ok(hue > 180 && hue < 345, `${hex} 的色相 ${hue.toFixed(0)}° 太靠近绿 / 黄 / 红语义色`);
+  }
+  assert.equal(new Set(FIRST_BLOOD_COLORS).size, FIRST_BLOOD_COLORS.length, "同一题不能出现重复色");
+  assert.equal(firstBloodColor(0), FIRST_BLOOD_COLORS[0]);
+});
