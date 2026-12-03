@@ -898,6 +898,11 @@ function tick() {
 /* -------------------------------------------------------------------------- */
 
 function toggleFullscreen() {
+  // 统一走 fullscreen.js 的按钮逻辑：兼容 webkit 前缀与 iPhone 的伪全屏
+  if (window.VPFullscreen?.toggle) {
+    window.VPFullscreen.toggle();
+    return;
+  }
   if (document.fullscreenElement) document.exitFullscreen?.();
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
@@ -949,9 +954,30 @@ function bindEvents() {
     closeConfig();
   });
 
+  // 移动端浏览器地址栏会伸缩：用 visualViewport 的真实高度撑满，避免最后一行被裁掉
+  const syncAppHeight = () => {
+    const vv = window.visualViewport;
+    const h = Math.round((vv && vv.height) || window.innerHeight || 0);
+    if (h > 0) document.documentElement.style.setProperty("--bs-app-h", `${h}px`);
+  };
+  syncAppHeight();
+
   window.addEventListener("resize", () => {
+    syncAppHeight();
     if (measureLayout()) applyPageTransform(false);
   });
+  window.addEventListener("orientationchange", () => {
+    window.setTimeout(() => {
+      syncAppHeight();
+      if (measureLayout()) applyPageTransform(false);
+    }, 240);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      syncAppHeight();
+      if (measureLayout()) applyPageTransform(false);
+    });
+  }
 
   if (typeof ResizeObserver === "function") {
     new ResizeObserver(() => measureLayout()).observe(els.viewport);

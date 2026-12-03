@@ -1391,6 +1391,10 @@ function renderScoreboard(force = false) {
   cols.push('<col id="scoresolv" />', '<col id="scoretotal" />');
   for (let i = 0; i < problems.length; i += 1) cols.push('<col class="scoreprob" />');
   refs.boardColgroup.innerHTML = cols.join("");
+  // 奖牌列存在与否会影响手机端「名次 + 队伍」粘性列的偏移量
+  refs.scoreboard.classList.toggle("sb-has-medal", medalsOn);
+  // 手机上各题列宽度固定，表格最小宽度 = 固定列 + 题数 × 单列宽
+  refs.scoreboard.style.setProperty("--sb-probs", String(problems.length));
 
   // ---- thead ----
   const head = [];
