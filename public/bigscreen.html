@@ -91,10 +91,23 @@
         <div class="bs-viewport" id="bsViewport">
           <div class="bs-track" id="bsTrack"></div>
           <div class="bs-hint" id="bsHint">
-            F 全屏 · ← → 手动翻页 · A 自动翻页 · S 设置 · 每 3 分钟自动向下滚动
+            F 全屏 · ← → 手动翻页 · A 自动翻页 · S 设置 · V 终榜滚榜 · 每 3 分钟自动向下滚动
           </div>
         </div>
       </section>
+
+      <div class="bs-reveal" id="bsReveal" hidden>
+        <div class="bs-reveal-info">
+          <b>终榜揭晓</b>
+          <span class="bs-reveal-count" id="bsRevealLabel"></span>
+          <span class="bs-reveal-team" id="bsRevealTeam" hidden></span>
+        </div>
+        <button type="button" class="bs-reveal-skip" id="bsRevealSkip" title="K / Esc">
+          跳过滚榜
+        </button>
+      </div>
+
+      <div class="bs-toast" id="bsToast" hidden></div>
     </div>
 
     <div class="bs-empty" id="bsEmpty" hidden>

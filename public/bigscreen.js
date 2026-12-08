@@ -81,6 +81,7 @@ function applySettingsOptions(settings) {
 }
 
 const els = {
+  app: $(".bs-app"),
   title: $("#bsTitle"),
   sub: $("#bsSub"),
   clock: $("#bsClock"),
@@ -105,6 +106,11 @@ const els = {
   cfgApply: $("#bsCfgApply"),
   cfgClose: $("#bsCfgClose"),
   cfgCancel: $("#bsCfgClose2"),
+  reveal: $("#bsReveal"),
+  revealLabel: $("#bsRevealLabel"),
+  revealTeam: $("#bsRevealTeam"),
+  revealSkip: $("#bsRevealSkip"),
+  toast: $("#bsToast"),
 };
 
 const S = {
@@ -135,6 +141,9 @@ const S = {
   lastSecond: -1,
   pageMetaText: "",
   connected: null,
+  lastPhase: null,
+  snapNext: false,
+  revealFromUrl: new URLSearchParams(location.search).get("reveal") === "1",
 };
 
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
@@ -578,7 +587,13 @@ function updateChrome(elapsed) {
       S.ranklist.problems.length
     } 道题 · 一屏 ${OPTIONS.pageSize} 队 · ${intervalLabel}向下翻页`;
     els.modeBadge.textContent = board?.scoreboardMode === "ccpc" ? "CCPC" : "ICPC";
-    els.freezeBadge.hidden = !board?.freezeActive;
+    if (board?.revealActive) {
+      els.freezeBadge.textContent = "终榜揭晓中";
+      els.freezeBadge.hidden = false;
+    } else {
+      els.freezeBadge.textContent = "封榜中";
+      els.freezeBadge.hidden = !board?.freezeActive;
+    }
   }
   els.clock.textContent = formatClock(elapsed);
   els.clockSub.textContent = `/ ${formatClock(durationMs())} · ${PHASE_LABEL[phaseOf(elapsed)]}`;
@@ -590,11 +605,13 @@ function updatePagerLabels(elapsed) {
   const rows = S.board?.rows?.length || 0;
   const win = computePageWindow(S.pageIndex, rows, OPTIONS.pageSize);
   els.pageRange.textContent = rows ? `排名 ${win.startRank} – ${win.endRank}` : "暂无队伍";
-  const meta = S.manual
-    ? `第 <b>${win.page + 1} / ${win.pageCount}</b> 页 · <b>手动</b>翻页`
-    : `第 <b>${win.page + 1} / ${win.pageCount}</b> 页 · <b>${formatCountdown(
-        msUntilNextPage(elapsed, OPTIONS.intervalMs),
-      )}</b> 后翻页`;
+  const meta = REVEAL.active
+    ? `第 <b>${win.page + 1} / ${win.pageCount}</b> 页 · <b>终榜揭晓</b>`
+    : S.manual
+      ? `第 <b>${win.page + 1} / ${win.pageCount}</b> 页 · <b>手动</b>翻页`
+      : `第 <b>${win.page + 1} / ${win.pageCount}</b> 页 · <b>${formatCountdown(
+          msUntilNextPage(elapsed, OPTIONS.intervalMs),
+        )}</b> 后翻页`;
   if (meta !== S.pageMetaText) {
     S.pageMetaText = meta;
     els.pageMeta.innerHTML = meta;
@@ -602,6 +619,11 @@ function updatePagerLabels(elapsed) {
 }
 
 function updatePager(elapsed, force = false) {
+  if (REVEAL.active) {
+    // 滚榜时镜头由 revealStep 控制，别让自动翻页把画面抢回去
+    updatePagerLabels(elapsed);
+    return;
+  }
   const rows = S.board?.rows?.length || 0;
   const pageCount = computePageCount(rows, OPTIONS.pageSize);
   const target = S.manual
@@ -619,7 +641,7 @@ function updatePager(elapsed, force = false) {
 }
 
 function goPage(delta) {
-  if (!S.board) return;
+  if (!S.board || REVEAL.active) return;
   const pageCount = computePageCount(S.board.rows.length, OPTIONS.pageSize);
   S.manual = true;
   S.manualPage = normalizePageIndex(S.pageIndex + delta, pageCount);
@@ -730,6 +752,204 @@ async function applyConfig() {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 终榜滚榜（reveal）                                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 模仿正式比赛的终榜环节：封榜结束后从最后一名开始，一支一支队伍往上揭晓
+ * 封榜期间被冻结的评测。每揭晓一支就重新排名，镜头跟着它滚到新的位置；
+ * 不想等的话点「跳过滚榜」直接给完整终榜。
+ */
+const REVEAL = {
+  active: false,
+  done: false,
+  queue: [],
+  index: 0,
+  revealed: new Set(),
+  focusId: null,
+  timer: 0,
+};
+
+const REVEAL_TIMING = {
+  leadInMs: 1200, // 开滚前先让观众看一眼榜尾
+  dwellMs: 650, // 停在待揭晓那一支上
+  travelMs: 1650, // 跟着它滚到新名次（页面滚动本身 1500ms）
+  gapMs: 320, // 每支之间的间隔
+};
+
+function revealOptions() {
+  return REVEAL.active ? { revealMode: true, reveal: REVEAL.revealed } : {};
+}
+
+/** 统一的榜单构造入口：滚榜进行中会带上「已揭晓到哪」的标记。 */
+function buildBoard(extra = {}) {
+  const elapsed = currentElapsed();
+  // 大屏是给全场看的看板：封榜期间所有队伍（含本队）的提交结果都必须藏起来，
+  // 只留提交次数。所以这里强制走「全榜冻结」，除非用户明确关掉了封榜。
+  const freezeMode = S.settings?.freezeMode === "off" ? "off" : "all";
+  return buildScoreboard(S.ranklist, S.submissions, {
+    elapsedMs: elapsed,
+    freezeMode,
+    scoreboardMode: S.settings?.scoreboardMode || "icpc",
+    ccpc: S.settings?.ccpc || {},
+    ownTeam: S.settings?.team || S.team || { name: "我的 VP 队" },
+    medals: S.settings?.medals || {},
+    ...extra,
+  });
+}
+
+function hasHiddenResults(board) {
+  return (board?.rows || []).some((row) =>
+    row.cells.some((cell) => Boolean(cell?.frozenTries || cell?.pending)),
+  );
+}
+
+let toastTimer = 0;
+function showToast(text, ms = 3400) {
+  if (!els.toast) return;
+  els.toast.textContent = text;
+  els.toast.hidden = false;
+  // 下一帧再加 show，保证 transition 能跑起来
+  window.requestAnimationFrame(() => els.toast?.classList.add("show"));
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    els.toast?.classList.remove("show");
+    if (els.toast) els.toast.hidden = true;
+  }, ms);
+}
+
+function revealTeamName(id) {
+  const row = (S.board?.rows || []).find((item) => item.id === id);
+  return row?.name || "";
+}
+
+function updateRevealUi() {
+  if (!els.revealLabel) return;
+  const total = REVEAL.queue.length;
+  const shown = Math.min(REVEAL.index, total);
+  els.revealLabel.textContent = total ? `已揭晓 ${shown} / ${total}` : "";
+  if (els.revealTeam) {
+    const name = REVEAL.focusId ? revealTeamName(REVEAL.focusId) : "";
+    els.revealTeam.textContent = name;
+    els.revealTeam.hidden = !name;
+  }
+}
+
+/** 把镜头挪到某支队伍所在的那一页（animate=false 时直接定位）。 */
+function focusRow(id, animate) {
+  const rows = S.board?.rows || [];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return false;
+  const page = Math.floor(index / OPTIONS.pageSize);
+  if (page !== S.pageIndex) {
+    S.pageIndex = page;
+    S.pageReady = true;
+    applyPageTransform(animate);
+  }
+  return true;
+}
+
+function scheduleRevealStep(ms) {
+  window.clearTimeout(REVEAL.timer);
+  REVEAL.timer = window.setTimeout(revealStep, ms);
+}
+
+function startReveal({ manual = false } = {}) {
+  if (!S.ranklist || REVEAL.active) return false;
+  const frozen = buildBoard({ revealMode: true, reveal: new Set() });
+  if (!hasHiddenResults(frozen)) {
+    if (manual) showToast("这场没有封榜期间的提交，直接看终榜就行");
+    return false;
+  }
+  REVEAL.active = true;
+  REVEAL.done = false;
+  REVEAL.index = 0;
+  REVEAL.revealed = new Set();
+  REVEAL.focusId = null;
+  // frozen.rows 已按封榜名次排好，倒过来就是「从最后一名往上揭」
+  REVEAL.queue = frozen.rows
+    .filter((row) => row.cells.some((cell) => Boolean(cell?.frozenTries || cell?.pending)))
+    .map((row) => row.id)
+    .reverse();
+
+  S.boardSig = "";
+  S.snapNext = true;
+  refreshBoard(true);
+  // 镜头先落到榜尾，让观众看清最后一页
+  S.pageIndex = Math.max(0, computePageCount(S.board.rows.length, OPTIONS.pageSize) - 1);
+  S.pageReady = true;
+  applyPageTransform(false);
+  if (els.reveal) els.reveal.hidden = false;
+  // 给底部悬浮胶囊让出空间，别盖住最后一行
+  els.app?.classList.add("bs-reveal-on");
+  measureLayout();
+  updateRevealUi();
+  scheduleRevealStep(REVEAL_TIMING.leadInMs);
+  return true;
+}
+
+function revealStep() {
+  if (!REVEAL.active) return;
+  if (REVEAL.index >= REVEAL.queue.length) {
+    finishReveal({ skipped: false });
+    return;
+  }
+  const id = REVEAL.queue[REVEAL.index];
+  REVEAL.focusId = id;
+  // 先跳到这支队伍现在所在的页，停留一小会儿再揭晓
+  focusRow(id, false);
+  updateRevealUi();
+
+  REVEAL.timer = window.setTimeout(() => {
+    if (!REVEAL.active) return;
+    REVEAL.index += 1;
+    REVEAL.revealed.add(id);
+    S.boardSig = "";
+    // 揭晓：它带着封榜后的通过往上爬，其他队伍顺势让位
+    refreshBoard(true);
+    flashRow(id);
+    updateRevealUi();
+    // 镜头跟着它滚到新的名次
+    REVEAL.timer = window.setTimeout(() => {
+      if (!REVEAL.active) return;
+      focusRow(id, true);
+      REVEAL.timer = window.setTimeout(() => {
+        if (!REVEAL.active) return;
+        REVEAL.focusId = null;
+        updateRevealUi();
+        scheduleRevealStep(REVEAL_TIMING.gapMs);
+      }, REVEAL_TIMING.travelMs);
+    }, 40);
+  }, REVEAL_TIMING.dwellMs);
+}
+
+/** 结束滚榜：skipped=true 表示观众点了跳过，直接落到完整终榜。 */
+function finishReveal({ skipped = true } = {}) {
+  window.clearTimeout(REVEAL.timer);
+  const wasActive = REVEAL.active;
+  REVEAL.active = false;
+  REVEAL.done = true;
+  REVEAL.focusId = null;
+  if (wasActive && skipped) {
+    for (const id of REVEAL.queue) REVEAL.revealed.add(id);
+  }
+  if (els.reveal) els.reveal.hidden = true;
+  els.app?.classList.remove("bs-reveal-on");
+  S.boardSig = "";
+  S.headSig = "";
+  S.snapNext = true;
+  refreshBoard(true);
+  // 颁奖环节结束后停在榜首，别让自动翻页把第一名翻走；按 A 恢复自动翻页
+  S.manual = true;
+  S.manualPage = 0;
+  S.pageIndex = 0;
+  S.pageReady = true;
+  applyPageTransform(false);
+  updatePager(currentElapsed(), true);
+  if (wasActive) showToast(skipped ? "已跳过滚榜，直接显示终榜" : "终榜已揭晓");
+}
+
+/* -------------------------------------------------------------------------- */
 /* 榜单刷新                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -771,8 +991,11 @@ function refreshBoard(force = false) {
   const sig = boardSignature(board);
   if (force || sig !== S.boardSig) {
     S.boardSig = sig;
-    // 拖动进度条 / 重放跳转时不做“逐队上升”动画，直接换成新的画面。
-    const scrub = S.lastElapsed != null && Math.abs(elapsed - S.lastElapsed) > 8000;
+    // 拖动进度条 / 重放跳转时不做“逐队上升”动画，直接换成新的画面；
+    // 滚榜开场和收尾也直接切画面，避免先把终榜画出来再“倒带”。
+    const scrub =
+      S.snapNext || (S.lastElapsed != null && Math.abs(elapsed - S.lastElapsed) > 8000);
+    S.snapNext = false;
     renderRows(board, { animate: !scrub });
     S.prevRows = board.rows;
   }
@@ -824,6 +1047,11 @@ function applyState(data, { full = false } = {}) {
   }
   els.empty.hidden = true;
   refreshBoard(true);
+  // ?reveal=1 打开就自动开滚（适合提前把大屏挂在终榜环节）
+  if (S.revealFromUrl) {
+    S.revealFromUrl = false;
+    startReveal({ manual: true });
+  }
 }
 
 async function loadState() {
@@ -881,7 +1109,20 @@ function tick() {
   } else {
     updateChrome(elapsed);
   }
-  if (!S.manual && S.board) {
+  // 观察到「进行中 / 封榜中 → 终榜」的那一刻自动开滚；
+  // 刷新页面时已经停在终榜则不重播（想重播按 V，或带 ?reveal=1 打开）。
+  const phase = phaseOf(elapsed);
+  if (
+    S.lastPhase &&
+    S.lastPhase !== "finished" &&
+    phase === "finished" &&
+    !REVEAL.active &&
+    !REVEAL.done
+  ) {
+    startReveal();
+  }
+  S.lastPhase = phase;
+  if (!REVEAL.active && !S.manual && S.board) {
     const pageCount = computePageCount(S.board.rows.length, OPTIONS.pageSize);
     const page = computeAutoPage(elapsed, OPTIONS.intervalMs, pageCount);
     if (page !== S.pageIndex) {
@@ -937,7 +1178,22 @@ function bindEvents() {
     } else if (key === "r" || key === "R") {
       S.boardSig = "";
       loadState();
+    } else if (key === "v" || key === "V") {
+      // 手动开滚 / 重播终榜
+      event.preventDefault();
+      REVEAL.done = false;
+      startReveal({ manual: true });
+    } else if (key === "k" || key === "K" || key === "Escape") {
+      if (REVEAL.active) {
+        event.preventDefault();
+        finishReveal({ skipped: true });
+      }
     }
+  });
+
+  els.revealSkip?.addEventListener("click", (event) => {
+    event.preventDefault();
+    finishReveal({ skipped: true });
   });
 
   els.cfgToggle?.addEventListener("click", (event) => {

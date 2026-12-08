@@ -234,3 +234,70 @@ test("包含非正式队伍时也可以按全部队伍划分奖牌", () => {
   assert.equal(board.medals.eligibleTeams, board.rows.length);
   assert.ok(board.rows.some((row) => row.official === false && row.medal));
 });
+
+test("终榜滚榜：未揭晓停在封榜时刻，揭晓后逐队取回封榜评测", () => {
+  const total = sample.contest.durationMs;
+  const freezeStart = total - sample.contest.freezeMs;
+  const finalBoard = buildScoreboard(sample, [], { elapsedMs: total });
+  const closedBoard = buildScoreboard(sample, [], { elapsedMs: freezeStart });
+  const frozenBoard = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set(),
+  });
+
+  assert.equal(frozenBoard.revealActive, true);
+  assert.equal(frozenBoard.revealedCount, 0);
+  assert.equal(frozenBoard.freezeActive, false, "滚榜时已过封榜结束点，主榜标记不应再是封榜中");
+  assert.ok(
+    frozenBoard.rows.some((row) => row.cells.some((cell) => cell.pending)),
+    "未揭晓的队伍应保留 ? 占位",
+  );
+
+  // 未揭晓时名次与封榜时刻完全一致（只是多了封榜期间的提交次数）
+  for (const row of frozenBoard.rows) {
+    const closed = closedBoard.rows.find((item) => item.id === row.id);
+    assert.equal(row.solved, closed.solved, `${row.name} solved 应停在封榜时刻`);
+    assert.equal(row.penalty, closed.penalty, `${row.name} penalty 应停在封榜时刻`);
+    assert.equal(row.rank, closed.rank, `${row.name} rank 应停在封榜时刻`);
+  }
+
+  // 找一支在封榜期间过题的队伍：单独揭晓它，成绩应该涨到终榜值
+  const target = finalBoard.rows.find((row) => {
+    const closed = closedBoard.rows.find((item) => item.id === row.id);
+    return row.solved > closed.solved;
+  });
+  assert.ok(target, "示例榜单里应该存在封榜期间过题的队伍");
+
+  const revealedBoard = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set([target.id]),
+  });
+  const revealed = revealedBoard.rows.find((row) => row.id === target.id);
+  const finalTarget = finalBoard.rows.find((row) => row.id === target.id);
+  assert.equal(revealed.solved, finalTarget.solved);
+  assert.equal(revealed.penalty, finalTarget.penalty);
+  assert.ok(revealed.cells.every((cell) => !cell.pending), "揭晓后的队伍不应再有 ? 占位");
+
+  // 全部揭晓 = 完整终榜
+  const allRevealed = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set(sample.teams.map((team) => team.id)),
+  });
+  for (const row of allRevealed.rows) {
+    const final = finalBoard.rows.find((item) => item.id === row.id);
+    assert.equal(row.solved, final.solved, `${row.name} 全揭晓 solved`);
+    assert.equal(row.penalty, final.penalty, `${row.name} 全揭晓 penalty`);
+    assert.equal(row.rank, final.rank, `${row.name} 全揭晓 rank`);
+  }
+
+  // 关掉封榜时不进入揭晓模式（没有封榜数据可揭）
+  const noFreeze = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    freezeMode: "off",
+    revealMode: true,
+  });
+  assert.equal(noFreeze.revealActive, false);
+});

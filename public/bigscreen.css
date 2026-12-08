@@ -814,11 +814,175 @@ body {
   }
 }
 
+/* --------------------------------------------------------- 终榜滚榜 / 提示条 */
+
+/* 滚榜进行中：底部让出一条胶囊的位置，避免盖住最后一行 */
+.bs-app.bs-reveal-on {
+  --bs-reveal-space: 72px;
+  padding-bottom: calc(var(--bs-reveal-space) + env(safe-area-inset-bottom, 0px));
+}
+
+.bs-app.bs-reveal-on .bs-hint {
+  opacity: 0;
+}
+
+/* 半透明悬浮胶囊：滚榜进行中显示进度和「跳过滚榜」，全平台同一个位置 */
+.bs-reveal {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 10px 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 183, 61, 0.36);
+  background: rgba(8, 12, 20, 0.62);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+  color: var(--bs-text);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.bs-reveal[hidden] {
+  display: none;
+}
+
+.bs-reveal-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bs-reveal-info b {
+  color: var(--bs-accent);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.bs-reveal-count {
+  color: var(--bs-muted);
+  white-space: nowrap;
+}
+
+.bs-reveal-team {
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.bs-reveal-team[hidden] {
+  display: none;
+}
+
+.bs-reveal-skip {
+  flex: 0 0 auto;
+  appearance: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 183, 61, 0.55);
+  background: rgba(245, 183, 61, 0.16);
+  color: #ffe2a1;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.bs-reveal-skip:hover {
+  background: rgba(245, 183, 61, 0.28);
+}
+
+.bs-reveal-skip:active {
+  transform: scale(0.97);
+}
+
+.bs-reveal-skip:focus-visible {
+  outline: 2px solid rgba(245, 183, 61, 0.7);
+  outline-offset: 2px;
+}
+
+/* 轻提示：滚榜结束 / 跳过时一闪而过 */
+.bs-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 6px);
+  z-index: 45;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 12, 20, 0.78);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--bs-text);
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.bs-toast[hidden] {
+  display: none;
+}
+
+.bs-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 720px) {
+  .bs-app.bs-reveal-on {
+    --bs-reveal-space: 62px;
+  }
+
+  .bs-reveal {
+    left: 10px;
+    /* 右下角还有全屏按钮，别压住它 */
+    right: 62px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    gap: 8px;
+    padding: 7px 7px 7px 12px;
+    font-size: 12px;
+    justify-content: space-between;
+  }
+
+  .bs-reveal-team {
+    max-width: 8ch;
+  }
+
+  .bs-toast {
+    left: 10px;
+    right: 10px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(6px);
+  }
+
+  .bs-toast.show {
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bs-cell.just-ac,
   .bs-row.bs-flash::after,
   .bs-rise,
   .bs-badge.live::before {
     animation: none;
+  }
+
+  .bs-toast,
+  .bs-reveal-skip {
+    transition: none;
   }
 }

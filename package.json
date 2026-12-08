@@ -1,6 +1,6 @@
 {
   "name": "vp-scoreboard-simulator",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
   "description": "ICPC regional VP 跟榜模拟器：回放 ranklist、虚拟队伍、自动/离线提交与最后一小时封榜",
