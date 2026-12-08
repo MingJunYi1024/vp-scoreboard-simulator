@@ -152,7 +152,7 @@ function emptyCell() {
   };
 }
 
-function scoreHistorical(team, effectiveMs, problemCount, freezeWindow = null) {
+function scoreHistorical(team, effectiveMs, problemCount, freezeWindow = null, revealedProblems = null) {
   const groups = groupsFor(team, problemCount);
   const cells = new Array(problemCount);
   let solved = 0;
@@ -184,6 +184,25 @@ function scoreHistorical(team, effectiveMs, problemCount, freezeWindow = null) {
       } else if (freezeWindow && event.t <= freezeWindow.elapsedMs) {
         // 封榜期间对未通过题目的提交显示为待揭晓（pending），但队伍在封榜后一旦 AC，
         // 后续对该题的再次提交同样被忽略，不会继续增加提交计数。
+        // 终榜滚榜：已经公开的题目按真实结果计入（可 AC），其余继续 pending。
+        if (revealedProblems && revealedProblems.has(p)) {
+          cell.t += 1;
+          attemptsTotal += 1;
+          cell.lastSubmitTimeMs = event.t;
+          cell.pending = false;
+          if (isAccepted(event.r)) {
+            cell.s = 1;
+            cell.a = Math.floor(event.t / 60000);
+            cell.acTimeMs = event.t;
+            cell.fb = event.r === "FB";
+            penalty += Math.floor(event.t / 60000) + failedPenalty * 20;
+            lastAc = Math.max(lastAc, event.t);
+            solved += 1;
+            break;
+          }
+          if (!isNoPenalty(event.r)) failedPenalty += 1;
+          continue;
+        }
         cell.frozenTries += 1;
         cell.pending = true;
         if (isAccepted(event.r)) {
@@ -199,7 +218,7 @@ function scoreHistorical(team, effectiveMs, problemCount, freezeWindow = null) {
   return { cells, solved, penalty, lastAc, attemptsTotal };
 }
 
-function scoreOwn(submissions, effectiveMs, problemCount, freezeWindow = null) {
+function scoreOwn(submissions, effectiveMs, problemCount, freezeWindow = null, revealedProblems = null) {
   const cells = Array.from({ length: problemCount }, emptyCell);
   const acceptedTime = new Array(problemCount).fill(null);
   let solved = 0;
@@ -252,6 +271,29 @@ function scoreOwn(submissions, effectiveMs, problemCount, freezeWindow = null) {
         }
       }
     } else if (freezeWindow) {
+      if (revealedProblems && revealedProblems.has(p)) {
+        attemptsTotal += 1 + manualExtra;
+        cell.t += 1 + manualExtra;
+        cell.lastSubmitTimeMs = submission.contestTimeMs;
+        cell.pending = false;
+        if (accepted) {
+          const failedPenalty = cell._failedPenalty || 0;
+          const extraPenalty = manualExtra * 20;
+          acceptedTime[p] = submission.contestTimeMs;
+          cell.s = 1;
+          cell.a = Math.floor(submission.contestTimeMs / 60000);
+          cell.acTimeMs = submission.contestTimeMs;
+          cell.fb = submission.verdict === "FB";
+          cell._manual = Boolean(submission.manual);
+          cell._attempt = cell.t;
+          penalty += Math.floor(submission.contestTimeMs / 60000) + failedPenalty * 20 + extraPenalty;
+          lastAc = Math.max(lastAc, submission.contestTimeMs);
+          solved += 1;
+        } else if (!isNoPenalty(submission.verdict)) {
+          cell._failedPenalty = (cell._failedPenalty || 0) + 1;
+        }
+        continue;
+      }
       cell.frozenTries += 1 + manualExtra;
       cell.pending = true;
       if (accepted) {
@@ -599,9 +641,23 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
     options.reveal instanceof Set
       ? options.reveal
       : new Set(Array.isArray(options.reveal) ? options.reveal : []);
+  // 逐题揭晓：teamId -> 已经公开的题号集合。队伍整体揭晓（revealSet）后不再需要它。
+  const revealedProblemSource = options.revealedProblems;
+  const revealedProblemMap =
+    revealedProblemSource instanceof Map
+      ? revealedProblemSource
+      : new Map(
+          Object.entries(revealedProblemSource && typeof revealedProblemSource === "object" ? revealedProblemSource : {}).map(
+            ([id, value]) => [id, value instanceof Set ? value : new Set(Array.isArray(value) ? value : [])],
+          ),
+        );
   const revealWindow = revealMode ? { freezeStartMs, elapsedMs: durationMs } : null;
   const revealedTime = (id) => (revealMode && revealSet.has(id) ? durationMs : freezeStartMs);
   const revealedWindow = (id) => (revealMode && revealSet.has(id) ? null : revealWindow);
+  const revealedProblemsFor = (id) => {
+    if (!revealMode || revealSet.has(id)) return null;
+    return revealedProblemMap.get(id) || null;
+  };
 
   const historicalRows = ranklist.teams.map((team) =>
     rowFromScore(
@@ -614,6 +670,7 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
         revealMode ? revealedTime(team.id) : historicalTime,
         problemCount,
         revealMode ? revealedWindow(team.id) : historicalFreezeWindow,
+        revealedProblemsFor(team.id),
       ),
       problemCount,
     ),
@@ -670,6 +727,7 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
         revealMode ? revealedTime(base.id) : ownTime,
         problemCount,
         revealMode ? revealedWindow(base.id) : ownFreezeWindow,
+        revealedProblemsFor(base.id),
       ),
       problemCount,
     ),

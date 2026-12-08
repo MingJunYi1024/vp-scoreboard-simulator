@@ -940,6 +940,151 @@ body {
   transform: translate(-50%, 0);
 }
 
+/* ------------------------------------------------- 滚榜：判题高亮 / 奖牌 overlay */
+
+/* 当前正在揭晓的那一行：整行描边 + 轻微提亮，观众一眼能锁定 */
+.bs-row.bs-judging {
+  background: rgba(245, 183, 61, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(245, 183, 61, 0.55);
+  z-index: 3;
+}
+
+/* 正在爬升的判题行必须是实心的，否则会透出下面正在让位的队伍 */
+.bs-row.bs-judging.flipping {
+  background: linear-gradient(rgba(245, 183, 61, 0.1), rgba(245, 183, 61, 0.1)), #0d1520;
+}
+
+.bs-row.bs-judging .bs-name {
+  color: #ffe6b0;
+}
+
+/* 正在判的题：橙色焦点框（揭晓后保留一圈，视线还能锁在这一格） */
+.bs-cell.bs-judging-problem {
+  box-shadow: inset 0 0 0 2px #ffc65c, 0 0 12px rgba(245, 183, 61, 0.45);
+  z-index: 2;
+  animation: bsJudgePulse 1.1s ease-in-out infinite;
+}
+
+.bs-cell.bs-judged-problem {
+  box-shadow: inset 0 0 0 2px rgba(255, 198, 92, 0.9);
+  z-index: 2;
+}
+
+@keyframes bsJudgePulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 2px #ffc65c, 0 0 6px rgba(245, 183, 61, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px #ffe0a0, 0 0 16px rgba(245, 183, 61, 0.65);
+  }
+}
+
+/* 奖牌 overlay：金 / 银 / 铜，完全盖住榜单让全场看颁奖 */
+.bs-award {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 42%, rgba(8, 12, 20, 0.72), rgba(4, 6, 11, 0.92));
+  opacity: 0;
+  transition: opacity 260ms ease;
+  pointer-events: none;
+}
+
+.bs-award[hidden] {
+  display: none;
+}
+
+.bs-award.show {
+  opacity: 1;
+}
+
+.bs-award[data-medal="gold"] {
+  --award: #f5b73d;
+  --award-soft: rgba(245, 183, 61, 0.28);
+}
+
+.bs-award[data-medal="silver"] {
+  --award: #c9d4e3;
+  --award-soft: rgba(201, 212, 227, 0.24);
+}
+
+.bs-award[data-medal="bronze"] {
+  --award: #c98b52;
+  --award-soft: rgba(201, 139, 82, 0.26);
+}
+
+.bs-award-card {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  max-width: min(92vw, 980px);
+  padding: 30px 54px;
+  border-radius: 24px;
+  border: 1px solid var(--award, #f5b73d);
+  background: linear-gradient(160deg, rgba(18, 24, 36, 0.96), rgba(8, 11, 18, 0.98));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 60px var(--award-soft, rgba(245, 183, 61, 0.25));
+  transform: translateY(16px) scale(0.97);
+  transition: transform 340ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.bs-award.show .bs-award-card {
+  transform: none;
+}
+
+.bs-award-medal {
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 34% 28%, #fffdf5, var(--award, #f5b73d) 52%, rgba(0, 0, 0, 0.45));
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35), 0 0 42px var(--award-soft, rgba(245, 183, 61, 0.4));
+  color: rgba(28, 20, 4, 0.75);
+  font-size: 42px;
+  line-height: 1;
+}
+
+.bs-award-copy {
+  min-width: 0;
+}
+
+.bs-award-title {
+  font-size: 15px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--award, #f5b73d);
+  font-weight: 700;
+}
+
+.bs-award-team {
+  margin-top: 6px;
+  font-size: clamp(24px, 3.4vw, 44px);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #f6f9ff;
+  overflow-wrap: anywhere;
+}
+
+.bs-award-org {
+  margin-top: 6px;
+  font-size: 16px;
+  color: var(--bs-muted);
+  overflow-wrap: anywhere;
+}
+
+.bs-award-rank {
+  margin-top: 12px;
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 720px) {
   .bs-app.bs-reveal-on {
     --bs-reveal-space: 62px;
@@ -971,18 +1116,42 @@ body {
   .bs-toast.show {
     transform: translateY(0);
   }
+
+  .bs-award-card {
+    gap: 16px;
+    padding: 20px 22px;
+    border-radius: 18px;
+  }
+
+  .bs-award-medal {
+    width: 62px;
+    height: 62px;
+    font-size: 26px;
+  }
+
+  .bs-award-title {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+
+  .bs-award-org {
+    font-size: 13px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bs-cell.just-ac,
   .bs-row.bs-flash::after,
   .bs-rise,
+  .bs-cell.bs-judging-problem,
   .bs-badge.live::before {
     animation: none;
   }
 
   .bs-toast,
-  .bs-reveal-skip {
+  .bs-reveal-skip,
+  .bs-award,
+  .bs-award-card {
     transition: none;
   }
 }
