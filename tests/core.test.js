@@ -301,3 +301,54 @@ test("终榜滚榜：未揭晓停在封榜时刻，揭晓后逐队取回封榜�
   });
   assert.equal(noFreeze.revealActive, false);
 });
+test("逐题滚榜：只公开一道题时其余题继续待揭晓，全部揭晓等于终榜", () => {
+  const total = sample.contest.durationMs;
+  const finalBoard = buildScoreboard(sample, [], { elapsedMs: total });
+  const frozenBoard = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set(),
+  });
+
+  // 找一支封榜期间有 2 道以上待揭晓题目的队伍
+  const target = frozenBoard.rows.find(
+    (row) => row.cells.filter((cell) => cell.frozenTries > 0 || cell.pending).length >= 2,
+  );
+  assert.ok(target, "示例榜单里应该存在封榜期间多题待揭晓的队伍");
+  const pending = target.cells
+    .map((cell, index) => (cell.frozenTries > 0 || cell.pending ? index : -1))
+    .filter((index) => index >= 0);
+
+  const first = pending[0];
+  const partial = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set(),
+    revealedProblems: new Map([[target.id, new Set([first])]]),
+  });
+  const partialRow = partial.rows.find((row) => row.id === target.id);
+  const finalRow = finalBoard.rows.find((row) => row.id === target.id);
+  assert.equal(partialRow.cells[first].pending, false, "已公开的题目不应该再是 ? 占位");
+  assert.ok(
+    pending.slice(1).some((index) => partialRow.cells[index].pending || partialRow.cells[index].frozenTries > 0),
+    "还没轮到的题目必须继续待揭晓",
+  );
+  assert.ok(partialRow.solved <= finalRow.solved);
+  assert.notEqual(partialRow.solved, finalRow.solved + 1, "不能超过终榜成绩");
+
+  const allProblems = new Map([[target.id, new Set(pending)]]);
+  const full = buildScoreboard(sample, [], {
+    elapsedMs: total,
+    revealMode: true,
+    reveal: new Set(),
+    revealedProblems: allProblems,
+  });
+  const fullRow = full.rows.find((row) => row.id === target.id);
+  assert.equal(fullRow.solved, finalRow.solved, "逐题全部揭晓后应与终榜一致");
+  assert.equal(fullRow.penalty, finalRow.penalty);
+
+  // 其它队伍仍然停在封榜时刻
+  const other = full.rows.find((row) => row.id !== target.id && !row.isOwn);
+  const otherFrozen = frozenBoard.rows.find((row) => row.id === other.id);
+  assert.equal(other.solved, otherFrozen.solved);
+});

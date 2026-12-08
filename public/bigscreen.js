@@ -1,4 +1,4 @@
-import { buildScoreboard, formatClock } from "./core.js";
+import { buildScoreboard, compareProblemAlias, formatClock } from "./core.js";
 import {
   DEFAULT_SHIFT_MOTION,
   computeAutoPage,
@@ -110,6 +110,11 @@ const els = {
   revealLabel: $("#bsRevealLabel"),
   revealTeam: $("#bsRevealTeam"),
   revealSkip: $("#bsRevealSkip"),
+  award: $("#bsAward"),
+  awardTitle: $("#bsAwardTitle"),
+  awardTeam: $("#bsAwardTeam"),
+  awardOrg: $("#bsAwardOrg"),
+  awardRank: $("#bsAwardRank"),
   toast: $("#bsToast"),
 };
 
@@ -763,38 +768,57 @@ async function applyConfig() {
 const REVEAL = {
   active: false,
   done: false,
-  queue: [],
+  queue: [], // [{ id, kind: 'medal'|'fast'|'skip', problems: [题号], medal, finalRank }]
   index: 0,
-  revealed: new Set(),
+  revealed: new Set(), // 整队已经完整揭晓
+  revealedProblems: new Map(), // teamId -> Set(题号)：逐题揭晓的进度
   focusId: null,
+  focusProblem: null, // 当前高亮的题号
+  judgedProblem: null, // 刚揭晓、保留橙色边框的题号
+  problemCursor: 0,
+  totalProblems: 0,
+  award: null,
   timer: 0,
 };
 
+/**
+ * 完全对齐正式赛滚榜的节奏（参考 iccpc Award Roll 的 autoSpeed=1000ms）：
+ * 没进奖牌区的队伍「看一眼」就过，奖牌区逐题揭晓、揭完弹奖。
+ */
 const REVEAL_TIMING = {
-  leadInMs: 1200, // 开滚前先让观众看一眼榜尾
-  dwellMs: 650, // 停在待揭晓那一支上
-  travelMs: 1650, // 跟着它滚到新名次（页面滚动本身 1500ms）
-  gapMs: 320, // 每支之间的间隔
+  leadInMs: 900, // 开滚前先让观众看一眼榜尾
+  skipDwellMs: 80, // 无冻结提交的队：高亮一下就走
+  fastDwellMs: 100, // 非奖牌队：亮一下再整队放出
+  fastTravelMs: 110, // 整队放出后等它爬到位
+  problemDwellMs: 430, // 锁定一题，让观众看清队名/题号
+  problemSettleMs: 460, // 揭晓后停一拍，看清对错
+  climbMs: 330, // 跟着它升到新名次
+  gapMs: 90,
+  medalGapMs: 130,
+  awardMs: 1500, // 奖牌 overlay 停留
+  awardFadeMs: 260,
 };
 
 function revealOptions() {
-  return REVEAL.active ? { revealMode: true, reveal: REVEAL.revealed } : {};
+  if (!REVEAL.active) return {};
+  return { revealMode: true, reveal: REVEAL.revealed, revealedProblems: REVEAL.revealedProblems };
 }
 
 /** 统一的榜单构造入口：滚榜进行中会带上「已揭晓到哪」的标记。 */
 function buildBoard(extra = {}) {
-  const elapsed = currentElapsed();
+  const elapsed = Number.isFinite(extra.elapsedMs) ? extra.elapsedMs : currentElapsed();
   // 大屏是给全场看的看板：封榜期间所有队伍（含本队）的提交结果都必须藏起来，
   // 只留提交次数。所以这里强制走「全榜冻结」，除非用户明确关掉了封榜。
   const freezeMode = S.settings?.freezeMode === "off" ? "off" : "all";
   return buildScoreboard(S.ranklist, S.submissions, {
-    elapsedMs: elapsed,
     freezeMode,
     scoreboardMode: S.settings?.scoreboardMode || "icpc",
     ccpc: S.settings?.ccpc || {},
     ownTeam: S.settings?.team || S.team || { name: "我的 VP 队" },
     medals: S.settings?.medals || {},
+    ...revealOptions(),
     ...extra,
+    elapsedMs: elapsed,
   });
 }
 
@@ -820,18 +844,37 @@ function showToast(text, ms = 3400) {
 
 function revealTeamName(id) {
   const row = (S.board?.rows || []).find((item) => item.id === id);
-  return row?.name || "";
+  if (row) return row.name;
+  const item = REVEAL.queue.find((entry) => entry.id === id);
+  return item?.name || "";
+}
+
+const MEDAL_LABEL = {
+  gold: "金牌 · Gold Medal",
+  silver: "银牌 · Silver Medal",
+  bronze: "铜牌 · Bronze Medal",
+};
+
+function revealedProblemCount() {
+  let total = 0;
+  for (const set of REVEAL.revealedProblems.values()) total += set.size;
+  return total;
 }
 
 function updateRevealUi() {
   if (!els.revealLabel) return;
-  const total = REVEAL.queue.length;
-  const shown = Math.min(REVEAL.index, total);
-  els.revealLabel.textContent = total ? `已揭晓 ${shown} / ${total}` : "";
+  const totalTeams = REVEAL.queue.length;
+  const doneTeams = Math.min(REVEAL.index, totalTeams);
+  const doneProblems = revealedProblemCount();
+  els.revealLabel.textContent = totalTeams
+    ? `已揭晓 ${doneTeams} / ${totalTeams} 队 · ${doneProblems} / ${REVEAL.totalProblems} 题`
+    : "";
   if (els.revealTeam) {
     const name = REVEAL.focusId ? revealTeamName(REVEAL.focusId) : "";
-    els.revealTeam.textContent = name;
-    els.revealTeam.hidden = !name;
+    const alias = REVEAL.focusProblem?.alias;
+    const text = name ? (alias ? `${name} · ${alias} 题` : name) : "";
+    els.revealTeam.textContent = text;
+    els.revealTeam.hidden = !text;
   }
 }
 
@@ -849,28 +892,112 @@ function focusRow(id, animate) {
   return true;
 }
 
-function scheduleRevealStep(ms) {
+function scheduleRoll(ms) {
   window.clearTimeout(REVEAL.timer);
-  REVEAL.timer = window.setTimeout(revealStep, ms);
+  REVEAL.timer = window.setTimeout(rollNext, ms);
+}
+
+/* ----------------------------------------------------------- 高亮 / 奖牌 overlay */
+
+function clearJudgingMarks() {
+  els.track?.querySelectorAll(".bs-row.bs-judging").forEach((node) => node.classList.remove("bs-judging"));
+  els.track
+    ?.querySelectorAll(".bs-cell.bs-judging-problem, .bs-cell.bs-judged-problem")
+    .forEach((node) => node.classList.remove("bs-judging-problem", "bs-judged-problem"));
+}
+
+/** 模仿现场：当前队在整行描边，正在判的题用橙色框锁住，揭晓后保留橙色余韵。 */
+function markJudging(teamId, problemIndex, judged) {
+  clearJudgingMarks();
+  const node = teamId ? S.rowNodes.get(teamId) : null;
+  if (!node) return;
+  node.classList.add("bs-judging");
+  if (problemIndex == null) return;
+  const cell = node.querySelectorAll(".bs-cell")[problemIndex];
+  if (cell) cell.classList.add(judged ? "bs-judged-problem" : "bs-judging-problem");
+}
+
+function showAward({ medal, name, organization, rank }) {
+  if (!els.award) return;
+  els.award.dataset.medal = medal;
+  if (els.awardTitle) els.awardTitle.textContent = MEDAL_LABEL[medal] || "";
+  if (els.awardTeam) els.awardTeam.textContent = name;
+  if (els.awardOrg) els.awardOrg.textContent = organization || "";
+  if (els.awardRank) els.awardRank.textContent = rank ? `RANK #${rank}` : "";
+  els.award.hidden = false;
+  window.requestAnimationFrame(() => els.award?.classList.add("show"));
+}
+
+function hideAward() {
+  if (!els.award) return;
+  els.award.classList.remove("show");
+  window.setTimeout(() => {
+    if (!els.award.classList.contains("show")) els.award.hidden = true;
+  }, REVEAL_TIMING.awardFadeMs);
+}
+
+/* --------------------------------------------------------------- 滚榜状态机 */
+
+/**
+ * 滚榜计划：先按「封榜时的名次」从最后一名往上，逐队处理。
+ * - medal：终榜进了金/银/铜区 → 逐题揭晓 + 弹奖；
+ * - fast：没进奖牌区但有冻结提交 → 整队一次性放出，快速掠过；
+ * - skip：没有任何冻结提交 → 高亮一下就走。
+ */
+function buildRollPlan() {
+  const endMs = durationMs();
+  const frozenBoard = buildBoard({ elapsedMs: endMs, revealMode: true, reveal: new Set() });
+  const allIds = new Set(frozenBoard.rows.map((row) => row.id));
+  const finalBoard = buildBoard({ elapsedMs: endMs, revealMode: true, reveal: allIds });
+  const finalById = new Map(finalBoard.rows.map((row) => [row.id, row]));
+  const problems = S.ranklist.problems;
+  const problemOrder = problems
+    .map((_, index) => index)
+    .sort((a, b) => compareProblemAlias(problems[a].alias, problems[b].alias));
+  const queue = [];
+  for (let i = frozenBoard.rows.length - 1; i >= 0; i -= 1) {
+    const row = frozenBoard.rows[i];
+    const finalRow = finalById.get(row.id);
+    const pending = problemOrder.filter((p) => {
+      const cell = row.cells[p];
+      return Boolean(cell && (cell.frozenTries > 0 || (cell.pending && !cell.s)));
+    });
+    const medal = finalRow?.medal || null;
+    queue.push({
+      id: row.id,
+      name: row.name,
+      organization: row.organization || "",
+      medal,
+      finalRank: finalRow?.rank || null,
+      pending,
+      problems: medal ? pending : [],
+      kind: medal ? "medal" : pending.length ? "fast" : "skip",
+    });
+  }
+  return queue;
 }
 
 function startReveal({ manual = false } = {}) {
   if (!S.ranklist || REVEAL.active) return false;
-  const frozen = buildBoard({ revealMode: true, reveal: new Set() });
+  const frozen = buildBoard({ elapsedMs: durationMs(), revealMode: true, reveal: new Set() });
   if (!hasHiddenResults(frozen)) {
     if (manual) showToast("这场没有封榜期间的提交，直接看终榜就行");
     return false;
   }
+  const queue = buildRollPlan();
+  if (!queue.length) return false;
   REVEAL.active = true;
   REVEAL.done = false;
   REVEAL.index = 0;
   REVEAL.revealed = new Set();
+  REVEAL.revealedProblems = new Map();
   REVEAL.focusId = null;
-  // frozen.rows 已按封榜名次排好，倒过来就是「从最后一名往上揭」
-  REVEAL.queue = frozen.rows
-    .filter((row) => row.cells.some((cell) => Boolean(cell?.frozenTries || cell?.pending)))
-    .map((row) => row.id)
-    .reverse();
+  REVEAL.focusProblem = null;
+  REVEAL.judgedProblem = null;
+  REVEAL.problemCursor = 0;
+  REVEAL.award = null;
+  REVEAL.queue = queue;
+  REVEAL.totalProblems = queue.reduce((sum, item) => sum + item.problems.length, 0);
 
   S.boardSig = "";
   S.snapNext = true;
@@ -884,43 +1011,129 @@ function startReveal({ manual = false } = {}) {
   els.app?.classList.add("bs-reveal-on");
   measureLayout();
   updateRevealUi();
-  scheduleRevealStep(REVEAL_TIMING.leadInMs);
+  scheduleRoll(REVEAL_TIMING.leadInMs);
   return true;
 }
 
-function revealStep() {
+function rollNext() {
   if (!REVEAL.active) return;
-  if (REVEAL.index >= REVEAL.queue.length) {
+  const item = REVEAL.queue[REVEAL.index];
+  if (!item) {
     finishReveal({ skipped: false });
     return;
   }
-  const id = REVEAL.queue[REVEAL.index];
-  REVEAL.focusId = id;
-  // 先跳到这支队伍现在所在的页，停留一小会儿再揭晓
-  focusRow(id, false);
+  REVEAL.focusId = item.id;
+  REVEAL.focusProblem = null;
+  REVEAL.judgedProblem = null;
+  REVEAL.problemCursor = 0;
+  focusRow(item.id, false);
+  markJudging(item.id, null, false);
   updateRevealUi();
 
-  REVEAL.timer = window.setTimeout(() => {
-    if (!REVEAL.active) return;
-    REVEAL.index += 1;
-    REVEAL.revealed.add(id);
-    S.boardSig = "";
-    // 揭晓：它带着封榜后的通过往上爬，其他队伍顺势让位
-    refreshBoard(true);
-    flashRow(id);
-    updateRevealUi();
-    // 镜头跟着它滚到新的名次
+  if (item.kind === "skip") {
+    // 高亮「看一眼」：说明榜上还有这支队伍，但没有需要揭晓的冻结提交。
     REVEAL.timer = window.setTimeout(() => {
       if (!REVEAL.active) return;
-      focusRow(id, true);
+      completeTeam(item, REVEAL_TIMING.gapMs);
+    }, REVEAL_TIMING.skipDwellMs);
+    return;
+  }
+
+  if (item.kind === "fast") {
+    // 非奖牌区：整队一次性放出，快速掠过（不占用逐题节奏）。
+    flashRow(item.id);
+    REVEAL.timer = window.setTimeout(() => {
+      if (!REVEAL.active) return;
+      REVEAL.revealed.add(item.id);
+      S.boardSig = "";
+      refreshBoard(true);
+      markJudging(item.id, null, false);
+      updateRevealUi();
+      // 非奖牌队的成绩不影响奖牌线，给它一拍看清变化就走，不陪它慢慢爬。
+      focusRow(item.id, true);
+      REVEAL.timer = window.setTimeout(() => {
+        if (REVEAL.active) completeTeam(item);
+      }, REVEAL_TIMING.fastTravelMs);
+    }, REVEAL_TIMING.fastDwellMs);
+    return;
+  }
+
+  revealNextProblem(item);
+}
+
+/** 奖牌区：一队一题地揭晓封榜期间的评测。 */
+function revealNextProblem(item) {
+  if (!REVEAL.active) return;
+  if (REVEAL.problemCursor >= item.problems.length) {
+    finishTeamReveal(item);
+    return;
+  }
+  const p = item.problems[REVEAL.problemCursor];
+  REVEAL.focusProblem = { index: p, alias: S.ranklist.problems[p]?.alias || "" };
+  focusRow(item.id, false);
+  markJudging(item.id, p, false);
+  updateRevealUi();
+
+  // 先让观众看清「这是哪支队、哪道题」，再公布结果。
+  REVEAL.timer = window.setTimeout(() => {
+    if (!REVEAL.active) return;
+    const set = REVEAL.revealedProblems.get(item.id) || new Set();
+    set.add(p);
+    REVEAL.revealedProblems.set(item.id, set);
+    REVEAL.judgedProblem = p;
+    S.boardSig = "";
+    refreshBoard(true);
+    markJudging(item.id, p, true);
+    updateRevealUi();
+    // 揭晓后停一拍（看清绿/红），再让这支队伍顺着榜单爬上去。
+    REVEAL.timer = window.setTimeout(() => {
+      if (!REVEAL.active) return;
+      focusRow(item.id, true);
       REVEAL.timer = window.setTimeout(() => {
         if (!REVEAL.active) return;
-        REVEAL.focusId = null;
-        updateRevealUi();
-        scheduleRevealStep(REVEAL_TIMING.gapMs);
-      }, REVEAL_TIMING.travelMs);
-    }, 40);
-  }, REVEAL_TIMING.dwellMs);
+        REVEAL.problemCursor += 1;
+        REVEAL.focusProblem = null;
+        revealNextProblem(item);
+      }, REVEAL_TIMING.climbMs);
+    }, REVEAL_TIMING.problemSettleMs);
+  }, REVEAL_TIMING.problemDwellMs);
+}
+
+function finishTeamReveal(item) {
+  if (!REVEAL.active) return;
+  REVEAL.focusProblem = null;
+  REVEAL.revealed.add(item.id);
+  S.boardSig = "";
+  refreshBoard(true);
+  focusRow(item.id, true);
+  markJudging(item.id, null, false);
+  updateRevealUi();
+  if (!item.medal) {
+    completeTeam(item, REVEAL_TIMING.gapMs);
+    return;
+  }
+  // 终榜进入奖牌区：按正式赛的颁奖环节弹奖牌 overlay。
+  REVEAL.award = { medal: item.medal, name: item.name, organization: item.organization, rank: item.finalRank };
+  showAward(REVEAL.award);
+  REVEAL.timer = window.setTimeout(() => {
+    if (!REVEAL.active) return;
+    hideAward();
+    REVEAL.award = null;
+    REVEAL.timer = window.setTimeout(() => {
+      if (REVEAL.active) completeTeam(item, REVEAL_TIMING.medalGapMs);
+    }, REVEAL_TIMING.awardFadeMs);
+  }, REVEAL_TIMING.awardMs);
+}
+
+function completeTeam(item, gap = REVEAL_TIMING.gapMs) {
+  if (!REVEAL.active) return;
+  REVEAL.index += 1;
+  REVEAL.focusId = null;
+  REVEAL.focusProblem = null;
+  REVEAL.judgedProblem = null;
+  clearJudgingMarks();
+  updateRevealUi();
+  scheduleRoll(gap);
 }
 
 /** 结束滚榜：skipped=true 表示观众点了跳过，直接落到完整终榜。 */
@@ -930,9 +1143,15 @@ function finishReveal({ skipped = true } = {}) {
   REVEAL.active = false;
   REVEAL.done = true;
   REVEAL.focusId = null;
+  REVEAL.focusProblem = null;
+  REVEAL.judgedProblem = null;
+  REVEAL.award = null;
+  hideAward();
+  clearJudgingMarks();
   if (wasActive && skipped) {
-    for (const id of REVEAL.queue) REVEAL.revealed.add(id);
+    for (const item of REVEAL.queue) REVEAL.revealed.add(item.id);
   }
+  REVEAL.revealedProblems = new Map();
   if (els.reveal) els.reveal.hidden = true;
   els.app?.classList.remove("bs-reveal-on");
   S.boardSig = "";
@@ -973,18 +1192,9 @@ function boardSignature(board) {
 
 function refreshBoard(force = false) {
   if (!S.ranklist) return;
-  const elapsed = currentElapsed();
-  // 大屏是给全场看的看板：封榜期间所有队伍（含本队）的提交结果都必须藏起来，
-  // 只留提交次数。所以这里强制走「全榜冻结」，除非用户明确关掉了封榜。
-  const freezeMode = S.settings?.freezeMode === "off" ? "off" : "all";
-  const board = buildScoreboard(S.ranklist, S.submissions, {
-    elapsedMs: elapsed,
-    freezeMode,
-    scoreboardMode: S.settings?.scoreboardMode || "icpc",
-    ccpc: S.settings?.ccpc || {},
-    ownTeam: S.settings?.team || S.team || { name: "我的 VP 队" },
-    medals: S.settings?.medals || {},
-  });
+  // 滚榜期间画面固定停在赛末，由 REVEAL 决定揭晓到哪一题。
+  const elapsed = REVEAL.active ? durationMs() : currentElapsed();
+  const board = buildBoard({ elapsedMs: elapsed });
   S.board = board;
   renderHead(board);
 

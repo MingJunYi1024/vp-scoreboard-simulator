@@ -80,6 +80,8 @@ const refs = {
   contestTimer: $("#contestTimer"),
   freezeAlert: $("#freezeAlert"),
   stateAlert: $("#stateAlert"),
+  finalRevealBar: $("#finalRevealBar"),
+  btnFinalReveal: $("#btnFinalReveal"),
 
   boardMeta: $("#boardMeta"),
   searchInput: $("#searchInput"),
@@ -222,6 +224,7 @@ const S = {
   sse: null,
   lastPhase: null,
   lastFreeze: null,
+  finalRevealed: false,
   manualProblem: null,
   manualVerdict: "AC",
   submitSource: "qoj",
@@ -882,10 +885,16 @@ function updateAlerts(phase, frozen, remaining) {
     )}</strong>。拖动顶部进度条可回看，继续后从该时刻开始计时。`;
   } else if (phase === "finished") {
     refs.stateAlert.hidden = false;
-    refs.stateAlert.innerHTML = "终榜：封榜已解除，最后一小时的所有提交都已计入。";
+    refs.stateAlert.innerHTML = S.finalRevealed
+      ? "终榜：封榜已解除，最后一小时的所有提交都已计入。"
+      : "终榜已封存：主榜仍停在封榜时刻，点下方「查看最终结果」公示完整终榜。";
   } else {
     refs.stateAlert.hidden = true;
     refs.stateAlert.textContent = "";
+  }
+
+  if (refs.finalRevealBar) {
+    refs.finalRevealBar.hidden = !(phase === "finished" && !S.finalRevealed && freezeMs() > 0);
   }
 
   if (frozen) {
@@ -1270,7 +1279,12 @@ function boardSignature(board) {
 
 function refreshBoard(force = false) {
   if (!S.ranklist) return null;
-  const elapsed = displayElapsed();
+  const phase = localPhase();
+  if (phase !== "finished") S.finalRevealed = false;
+  // 终榜环节：主榜先停在封榜时刻（只显示封榜前的成绩），
+  // 观众/主持人点「查看最终结果」后才把最后一小时的结果公示出来。
+  const holdFrozen = phase === "finished" && !S.finalRevealed && freezeMs() > 0;
+  const elapsed = holdFrozen ? Math.min(displayElapsed(), freezeStartMs()) : displayElapsed();
   const board = buildScoreboard(S.ranklist, S.submissions, {
     elapsedMs: elapsed,
     freezeMode: S.settings?.freezeMode || "others",
@@ -2910,6 +2924,13 @@ function bindEvents() {
     await resyncClock();
     if (!S.sse || S.sse.readyState === EventSource.CLOSED) connectSSE();
     toast("已重新读取本地状态。", "info", "同步");
+  });
+
+  refs.btnFinalReveal?.addEventListener("click", () => {
+    S.finalRevealed = true;
+    refreshBoard(true);
+    updateClockUI(true);
+    toast("已公示最终榜：封榜后的提交全部计入。", "ok", "终榜");
   });
 
   refs.searchInput.addEventListener("input", () => {
