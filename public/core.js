@@ -591,13 +591,30 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   const historicalFreezeWindow = freezeActive ? { freezeStartMs, elapsedMs } : null;
   const ownFreezeWindow = ownFrozen ? { freezeStartMs, elapsedMs } : null;
 
+  // 终榜滚榜（reveal）：比赛结束后按队伍逐个揭晓封榜期间的评测。
+  // revealMode 打开时把封榜窗口一直延到赛末——已揭晓的队伍按完整结果算，
+  // 没揭晓的继续停在封榜时刻（只显示提交次数），名次随揭晓实时重排。
+  const revealMode = options.revealMode === true && freezeMs > 0;
+  const revealSet =
+    options.reveal instanceof Set
+      ? options.reveal
+      : new Set(Array.isArray(options.reveal) ? options.reveal : []);
+  const revealWindow = revealMode ? { freezeStartMs, elapsedMs: durationMs } : null;
+  const revealedTime = (id) => (revealMode && revealSet.has(id) ? durationMs : freezeStartMs);
+  const revealedWindow = (id) => (revealMode && revealSet.has(id) ? null : revealWindow);
+
   const historicalRows = ranklist.teams.map((team) =>
     rowFromScore(
       {
         ...team,
         isOwn: false,
       },
-      scoreHistorical(team, historicalTime, problemCount, historicalFreezeWindow),
+      scoreHistorical(
+        team,
+        revealMode ? revealedTime(team.id) : historicalTime,
+        problemCount,
+        revealMode ? revealedWindow(team.id) : historicalFreezeWindow,
+      ),
       problemCount,
     ),
   );
@@ -648,7 +665,12 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
   const ownRows = ownBaseList.map((base) =>
     rowFromScore(
       base,
-      scoreOwn(scopedSubmissions(base.participantId), ownTime, problemCount, ownFreezeWindow),
+      scoreOwn(
+        scopedSubmissions(base.participantId),
+        revealMode ? revealedTime(base.id) : ownTime,
+        problemCount,
+        revealMode ? revealedWindow(base.id) : ownFreezeWindow,
+      ),
       problemCount,
     ),
   );
@@ -727,6 +749,8 @@ export function buildScoreboard(ranklist, submissions, options = {}) {
     freezeActive,
     freezeStartMs,
     freezeMode,
+    revealActive: revealMode,
+    revealedCount: revealMode ? revealSet.size : 0,
     ownFrozen,
     rows,
     own: ownRow,
